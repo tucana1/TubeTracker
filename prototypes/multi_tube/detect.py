@@ -63,6 +63,10 @@ class Settings:
     # added for more than one tube
     weak_p: float = 0.25         # "joined through arrived material": through material arrived at this lower P...
     join_px: int = 3             # ...and across gaps of up to twice this many px (a foreign tube's map has gaps)
+    through_deg: float = 60.0    # no stub starts within this of the point opposite an older foreign tube's end at
+                                 # the rim: that tube passing under (or over) the grain and out the far side (0: off)
+    through_rim_px: float = 5.0  # ..."at the rim": this far beyond the start band
+    sway_px: int = 8             # ...foreign: older, far material not within this of a claimed tube (its own sway)
     count_len: float = 15.0      # an own tube counts once it is this long (px along it from the rim)...
     count_radial: float = 10.0   # ...and reaches this far out from the rim (it does not creep round it)...
     grow_bins: int = 4           # ...having got longer in at least this many bins over its first order_px, and
@@ -74,8 +78,9 @@ class Settings:
     lookback: float = 0.25       # the onset walks back while P at the tube's exit stays above this (0 = off)
     # a branch (one exit, two tips): reported apart, never counted as a second tube (branches())
     branch_off_px: float = 7.0   # an arm: a piece of the tube further than this from its main route...
-    branch_len: float = 15.0     # ...that runs on this far from where it parts...
-    branch_away_px: float = 12.0  # ...and gets this far from the route
+    branch_len: float = 20.0     # ...that runs on this far from where it parts...
+    branch_away_px: float = 15.0  # ...gets this far from the route...
+    branch_from_px: float = 10.0  # ...and parts at least this far from the rim (nearer: the tube's wide base)
 
 
 # ----------------------------------------------------------------------------- the flood
@@ -92,6 +97,29 @@ def _ang_diff(a: float, b: float) -> float:
     return abs((a - b + 180.0) % 360.0 - 180.0)
 
 
+def _foreign_at_rim(arrived: np.ndarray, blocked: np.ndarray, owner: np.ndarray, old_far: np.ndarray,
+                    rg: np.ndarray, ang: np.ndarray, gr: float, st: Settings) -> np.ndarray:
+    """The angles (rad) at which older foreign tubes end at the grain's rim: pixels within ``through_rim_px`` of the
+    start band that belong to a piece of arrived, unclaimed material (``arrived`` less the claimed tubes, joined
+    across gaps of ``join_px``) which holds material that was there earlier farther out (``old_far``) and more than
+    ``sway_px`` from every claimed tube - what lies along a claimed tube all the way is that tube's own sway and
+    widening, a foreign tube leaves it. A tube that reaches a grain and goes on under or over it comes out on the far
+    side as a stub at the rim that elongates outward - in every way a tube of the grain, except for this end on the
+    other side (which may be right beside the grain's own tube: m2 g074, g023)."""
+    un = arrived & (owner == 0)
+    if st.join_px > 0:
+        un = cv2.dilate(un.astype(np.uint8), _disc(st.join_px)).astype(bool) & ~blocked & (owner == 0)
+    seeds = un & old_far
+    if (owner > 0).any():
+        seeds &= ~cv2.dilate((owner > 0).astype(np.uint8), _disc(st.sway_px)).astype(bool)
+    if not seeds.any():
+        return np.zeros(0)
+    _, lab = cv2.connectedComponents(un.astype(np.uint8), connectivity=8)
+    ids = np.unique(lab[seeds])
+    rim = np.isin(lab, ids[ids > 0]) & (rg <= gr + st.halo + st.start_band + st.through_rim_px)
+    return ang[rim]
+
+
 def multi_flood(arr: np.ndarray, rg: np.ndarray, ang: np.ndarray, blocked: np.ndarray, gr: float,
                 st: Settings | None = None, arr_weak: np.ndarray | None = None, n: int | None = None) -> dict:
     """Grow every tube that starts on one grain's rim through an arrival map.
@@ -104,11 +132,13 @@ def multi_flood(arr: np.ndarray, rg: np.ndarray, ang: np.ndarray, blocked: np.nd
     One tube grows as in ``learned.flood``; what differs: a new stub may start at any bin, wherever it is not joined
     to a tube already claimed (nor the leading end of older material), so several tubes can be alive at once, each
     growing from its own recent pixels. A tube that stops for ``give_up`` bins short of ``min_len`` is forgotten.
+    Two more starts are refused: one opposite an older foreign tube's end at the rim (``_foreign_at_rim``: that tube
+    coming out from under the grain), and one in the movie's last ``persist`` bins.
 
     Returns {"owner": per pixel the tube's number (0 none), "t_in": the bin it was claimed, "dist": its rim distance
     along the tube, "tubes": [{"k", "emerge", "grew" (last bin it claimed anything), "alive", "start_deg",
     "start_mask" (the piece it started on), "length": per bin}], "rejected": starts that were refused
-    [{"bin", "deg", "why", "px"}]}.
+    [{"bin", "deg", "px", "why": "late" | "arc" | "joined_to_tube:<k>" | "older_material" | "through_grain"}]}.
     """
     st = st or Settings()
     n = int(arr.max()) if n is None else int(n)
@@ -149,27 +179,43 @@ def multi_flood(arr: np.ndarray, rg: np.ndarray, ang: np.ndarray, blocked: np.nd
                     T["grew"], joined[i] = b, True
         cand = [i for i, c in enumerate(comps) if not joined[i] and (c & start).any()]
         if cand:
-            mat = (weak <= b) & ~blocked
+            arrived = (weak <= b) & ~blocked
+            mat = arrived
             if jker is not None:
-                mat = cv2.dilate(mat.astype(np.uint8), jker).astype(bool) & ~blocked
+                mat = cv2.dilate(arrived.astype(np.uint8), jker).astype(bool) & ~blocked
             _, lab_all = cv2.connectedComponents(mat.astype(np.uint8), connectivity=8)
             old_far = (weak < b - st.old_far_bins) & (rg > gr + st.old_far_px)
+            far_side = None  # angles at which older foreign tubes end at the rim (found when first needed)
             for i in cand:
                 c = comps[i]
                 mid = _mean_angle(ang[c])
                 rec = {"bin": b, "deg": round(math.degrees(mid) % 360.0, 1), "px": int(c.sum())}
+                if b >= n - st.persist:                              # what arrives in the last bins may not stay
+                    rejected.append({**rec, "why": "late"})
+                    continue
                 if np.ptp(np.angle(np.exp(1j * (ang[c] - mid)))) > np.deg2rad(st.arc_deg):
                     rejected.append({**rec, "why": "arc"})          # an arc round the rim, not a stub leaving it
                     continue
                 ids = np.unique(lab_all[c])
                 region = np.isin(lab_all, ids[ids > 0])
-                hit = np.unique(owner[region & (owner > 0)])
-                if len(hit):                                         # that tube widening or swaying, or a branch
-                    rejected.append({**rec, "why": f"joined_to_tube:{int(hit[0])}"})
+                # joined to a claimed tube: that tube widening or swaying, or a branch - if it is a tube (long enough
+                # to count, or still growing); a short mark that stopped (a docked particle, rim noise not yet
+                # forgotten) does not keep a stub from starting beside it
+                hit = [int(k) for k in np.unique(owner[region & (owner > 0)])
+                       if tubes[k - 1]["length"][max(b - 1, 0)] >= st.count_len or b - tubes[k - 1]["grew"] <= st.recent]
+                if hit:
+                    rejected.append({**rec, "why": f"joined_to_tube:{hit[0]}"})
                     continue
                 if (region & old_far).any():
                     rejected.append({**rec, "why": "older_material"})  # the leading end of a structure already there
                     continue
+                if st.through_deg > 0:
+                    if far_side is None:
+                        far_side = _foreign_at_rim(arrived, blocked, owner, old_far, rg, ang, gr, st)
+                    if len(far_side) and (np.abs(np.angle(np.exp(1j * (far_side - mid - np.pi))))
+                                          <= np.deg2rad(st.through_deg)).any():
+                        rejected.append({**rec, "why": "through_grain"})  # a tube coming out from under the grain
+                        continue
                 k = len(tubes) + 1
                 owner[c], t_in[c] = k, b
                 dist[c & start] = rg[c & start] - gr                 # lengths count from the rim, gap included
@@ -261,13 +307,16 @@ def branches(fl: dict, k: int, line: list, st: Settings | None = None, arr_weak:
     """Arms of tube ``k`` that leave its main route: one exit, two tips - a branch (or a tube that forked), which is
     not a second tube of the grain. Both arms of a fork grow from the tube's recent pixels, so the flood claims both
     as the one tube; the main route (``line``: rim to the farthest tip, (y, x)) follows one, and an arm is a piece of
-    the tube more than ``branch_off_px`` from that route which runs on at least ``branch_len`` px from where it
-    parts, gets ``branch_away_px`` away from the route, took at least ``grow_bins`` bins and arrived in order.
+    the tube more than ``branch_off_px`` from that route which parts at least ``branch_from_px`` from the rim, runs
+    on at least ``branch_len`` px from there, gets ``branch_away_px`` away from the route, took at least
+    ``grow_bins`` bins and arrived in order.
 
-    Returns [{"at_px": the rim distance where it parts, "length_px", "from_bin", "tip": (y, x), "older_beside": material
-    that is not the tube's and arrived before the arm lies within 8 px of where it parts - then the "arm" may be a
-    foreign tube that crossed the tip (``arr_weak``: the weak arrival map; None: not checked)}]. A branch that leaves
-    the old part of a tube (not its recent pixels) is never claimed by the flood and is not seen here.
+    Returns [{"at_px": the rim distance where it parts, "length_px", "from_bin", "tip": (y, x), "older_beside":
+    material that is not the tube's and arrived before the arm lies within 8 px of where it parts - then the "arm" is
+    more likely a foreign tube that the flood ran on to where the two met (``arr_weak``: the weak arrival map; None:
+    not checked)}]. A branch that leaves the old part of a tube (not its recent pixels) is never claimed by the flood
+    and is not seen here. Not validated: no movie here has a known branch, and where tubes cross, what the flood
+    claims forks for other reasons (README).
     """
     st = st or Settings()
     owner, t_in, dist = fl["owner"], fl["t_in"], fl["dist"]
@@ -284,6 +333,8 @@ def branches(fl: dict, k: int, line: list, st: Settings | None = None, arr_weak:
         d0, t0 = float(dist[c].min()), int(t_in[c].min())
         ext = float(dist[c].max()) - d0 + st.branch_off_px
         if ext < st.branch_len or float(d_route[c].max()) < st.branch_away_px:
+            continue
+        if d0 - st.branch_off_px < st.branch_from_px:
             continue
         if int(t_in[c].max()) - t0 < st.grow_bins or _rank_corr(dist[c], t_in[c]) < st.order_min:
             continue

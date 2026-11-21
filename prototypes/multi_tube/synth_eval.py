@@ -271,9 +271,12 @@ def misses(rows: list[dict]) -> None:
             print(f"    missed  s{r['seed']} {r['grain']} ({r['truth_id']}): detected {r['n_det']} at {r['det_exits']}; "
                   f"true lengths {r['first_len']}/{r['second_len']} px, {r.get('separation_deg')} deg apart; first found "
                   f"{r.get('first_found')}, second found {r.get('second_found')}; {r['attrs']} {' '.join(r['flags'])}")
-        if r["kind"] in ("one", "none", "unscored") and r["flagged"]:
+        elif r["kind"] in ("one", "none", "unscored") and r["flagged"]:
             print(f"    false   s{r['seed']} {r['grain']} ({r['truth_id']}, {r['kind']}): detected {r['n_det']} at "
                   f"{r['det_exits']} conf {r['det_conf']}; {r['attrs']} {' '.join(r['flags'])}")
+        elif r["kind"] != "unscored" and min(r["n_det"], 2) != min(r["n_true"], 2):
+            print(f"    count   s{r['seed']} {r['grain']} ({r['truth_id']}, {r['kind']}): detected {r['n_det']}, true "
+                  f"{r['n_true']} (lengths {r['first_len']}/{r['second_len']} px); {r['attrs']} {' '.join(r['flags'])}")
 
 
 def scored(seed: int, results: dict, preset: str = "v6", min_px: float = 15.0) -> list[dict]:
@@ -309,7 +312,9 @@ def sheets(seed: int, st: Settings, preset: str = "v6", which: str = "events") -
                         f"{r['second_first_visible_bin']}")
         note.append(f"  {r['attrs']}")
         img, _ = sheet(renderer, prob, meta, g, others, st, d, lost, title=f"{name} ", note=note)
-        tag = ("hit" if r["flagged"] else "miss") if r["kind"] == "two" else ("false" if r["flagged"] else r["kind"])
+        tag = (("hit" if r["flagged"] else "miss") if r["kind"] == "two" else
+               ("short_flagged" if r["flagged"] else "short") if r["kind"] == "short" else
+               ("false" if r["flagged"] else r["kind"]))
         cv2.imwrite(str(out / f"{tag}_{name}_{g['id']}.png"), img)
     print(f"{name}: sheets -> {out}", flush=True)
 

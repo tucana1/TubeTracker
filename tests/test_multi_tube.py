@@ -114,6 +114,58 @@ def test_a_foreign_tube_passing_the_rim_is_refused_through_a_gap_in_its_map():
     assert len(naive) == 1                                 # the gap fools the plain rule
 
 
+def test_a_tube_passing_under_the_grain_is_not_a_second_tube():
+    """A foreign tube reaches the grain on the left and comes out on the right: there it is a stub at the rim that
+    elongates outward, joined to nothing (the grain's disc hides the join). Its end at the rim on the far side gives
+    it away; the same stub without that tube is a second tube of the grain."""
+    rg, ang = _polar()
+    arr = np.full((SIZE, SIZE), NEVER)
+    _stub(arr, rg, ang, 90.0, 3.0, 45.0, 5)                # the grain's own tube, downward
+    _stub(arr, rg, ang, 0.0, 3.0, 40.0, 75)                # a stub on the right from bin 75
+    assert len(_own(arr)[0]) == 2
+    _line(arr, (C - 60, C), (C - GR - 3, C), 20)           # a tube from the left, at the rim from bin 67
+    own, _, fl = _own(arr)
+    assert len(own) == 1 and abs(own[0]["exit_deg"] - 90.0) < 12
+    assert "through_grain" in {r["why"] for r in fl["rejected"]}
+    assert len(_own(arr, Settings(through_deg=0.0))[0]) == 2
+
+
+def test_a_tube_passing_under_is_seen_where_it_arrives_beside_the_grains_own_tube():
+    """As on movie 2 (g074, g023): the foreign tube reaches the rim right beside the base of the grain's own tube,
+    where unclaimed material is otherwise taken for that tube's sway."""
+    rg, ang = _polar()
+    arr = np.full((SIZE, SIZE), NEVER)
+    _stub(arr, rg, ang, 180.0, 3.0, 45.0, 5)               # the grain's own tube, to the left
+    far = (C + 60 * np.cos(np.deg2rad(215.0)), C + 60 * np.sin(np.deg2rad(215.0)))
+    rim = (C + (GR + 3) * np.cos(np.deg2rad(200.0)), C + (GR + 3) * np.sin(np.deg2rad(200.0)))
+    _line(arr, far, rim, 30)                               # a foreign tube: at the rim, 3 px from that base, by bin 77
+    _stub(arr, rg, ang, 20.0, 3.0, 35.0, 82)               # ...and out on the far side
+    own, _, fl = _own(arr)
+    assert len(own) == 1 and abs(own[0]["exit_deg"] - 180.0) < 12
+    assert {r["why"].split(":")[0] for r in fl["rejected"]} == {"joined_to_tube", "through_grain"}
+
+
+def test_the_first_tubes_own_sway_does_not_hide_a_second_tube_opposite():
+    rg, ang = _polar()
+    arr = np.full((SIZE, SIZE), NEVER)
+    _stub(arr, rg, ang, 180.0, 3.0, 45.0, 5)               # the first tube, to the left
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE]
+    beside = (np.abs(yy - (C + 5)) <= 1) & (xx <= C - GR - 3) & (xx >= C - GR - 25)
+    arr[beside & (arr == NEVER)] = 60                      # it sways: material beside its old part, never claimed
+    _stub(arr, rg, ang, 0.0, 3.0, 40.0, 70)                # a second tube opposite
+    own, _, fl = _own(arr)
+    assert len(own) == 2 and not (fl["owner"][beside & (arr == 60)] > 0).any()
+    assert len(_own(arr, Settings(sway_px=0))[0]) == 1     # taken for a foreign tube's end, the second is refused
+
+
+def test_nothing_starts_in_the_last_bins():
+    rg, ang = _polar()
+    arr = np.full((SIZE, SIZE), NEVER)
+    _stub(arr, rg, ang, 45.0, 3.0, 30.0, NEVER - 6, per_px=0.2)   # what arrives now may not stay
+    own, recs, fl = _own(arr)
+    assert not recs and {r["why"] for r in fl["rejected"]} == {"late"}
+
+
 def test_a_line_that_is_there_at_once_is_not_a_tube_growing():
     rg, ang = _polar()
     arr = np.full((SIZE, SIZE), NEVER)

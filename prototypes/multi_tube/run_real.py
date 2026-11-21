@@ -62,11 +62,14 @@ def report(movie: str, doc: dict, census: list[dict]) -> str:
                               f"{t['confidence']:.2f}" for t in g["tubes"])
             lines.append(f"   flagged {g['id']}{'' if iso[g['id']] else ' (not isolated)'}: {tubes}  "
                          f"{' '.join(f for f in g['flags'] if f != 'not_isolated')}")
-    arms = [(g["id"], t["k"], a) for g in gr for t in g["tubes"] for a in t.get("branches", [])]
-    if arms:
-        lines.append("   branches: " + ", ".join(f"{gid} at {a['at_px']:.0f} px from bin {a['from_bin']}"
-                                                 f"{' (older material beside)' if a['older_beside'] else ''}"
-                                                 for gid, _, a in arms))
+    arms = [(g["id"], iso[g["id"]], a) for g in gr for t in g["tubes"] for a in t.get("branches", [])]
+    if arms:  # forks in what the flood claimed; with older material beside the fork: more likely two tubes meeting
+        clear = [(gid, a) for gid, i, a in arms if not a["older_beside"]]
+        lines.append(f"   branches (one exit, two tips) with no older material beside the fork: {len(clear)} on "
+                     f"{len({gid for gid, _ in clear})} grains ("
+                     + ", ".join(f"{gid} at {a['at_px']:.0f} px from bin {a['from_bin']}, {a['length_px']:.0f} px"
+                                 for gid, a in clear)
+                     + f"); with older material beside: {len(arms) - len(clear)}")
     why: dict[str, int] = {}
     for g in gr:
         for r in g["rejected"]:
@@ -78,6 +81,24 @@ def report(movie: str, doc: dict, census: list[dict]) -> str:
                 fails[f.split(":")[0]] = fails.get(f.split(":")[0], 0) + 1
     lines.append(f"   refused starts: {why}; tubes kept but not counted: {fails}")
     return "\n".join(lines)
+
+
+def write_csv(path: Path, movie: str, doc: dict, census: list[dict]) -> None:
+    """One row per own tube (grains without one: a row with no tube): the table a person would open."""
+    import csv
+    iso = {g["id"]: bool(g["isolated"]) for g in census}
+    with open(path, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["movie", "grain", "isolated", "own_tubes", "tube", "exit_deg", "start_bin", "onset_bin",
+                    "final_px", "at_window_edge", "confidence", "tip_support", "branches", "flags", "why"])
+        for g in doc["grains"]:
+            head = [movie, g["id"], int(iso[g["id"]]), g["n_tubes"]]
+            if not g["tubes"]:
+                w.writerow(head + [""] * 9 + [" ".join(g["flags"]), ""])
+            for i, t in enumerate(g["tubes"], 1):
+                w.writerow(head + [i, t["exit_deg"], t["emerge_bin"], t["onset_bin"], t["final_px"],
+                                   int(t["at_window_edge"]), t["confidence"], t.get("tip_support", ""),
+                                   len(t.get("branches", [])), " ".join(g["flags"]), t["why"]])
 
 
 def main(argv=None) -> None:
@@ -104,6 +125,7 @@ def main(argv=None) -> None:
                            log=lambda s, m=m: print(f"{m} {s}", flush=True))
         if not args.only:
             (out / f"{m}.json").write_text(json.dumps(res))
+            write_csv(out / f"{m}_tubes.csv", m, res, census)
             print(report(m, res, census), flush=True)
 
 

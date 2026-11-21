@@ -8,7 +8,9 @@
 A sheet (PNG) for one grain, in the grain's own frame (census place + followed drift):
 - rows 1 and 3: ten times as the movie shows them (bin number top left; "+k" = bins after the second tube's start);
 - rows 2 and 4: the same crops with what the detector read: the census rim (orange), each own tube's route up to its
-  length then (tube 1 yellow, 2 magenta, 3 cyan, 4 green) and the tubes it kept but does not count (grey);
+  length then (tube 1 yellow, 2 magenta, 3 cyan, 4 green), the tubes it kept but does not count (grey), and a tick
+  outside the rim where it refused a stub so far: blue = the leading end of older material (a foreign tube arriving),
+  red = opposite such an end (a foreign tube coming out from under the grain);
 - row 5: the arrival map (red early, blue late; the whole window, the part shown above boxed), who owns what (the
   tubes' colours; white = arrived, not claimed), the tube map at the last time shown, and the reading in words.
 Times are chosen round the second own tube's start (else the first uncounted tube's, else the first tube's).
@@ -33,6 +35,7 @@ from prototypes.multi_tube.run_real import MOVIES, OUT, settings  # noqa: E402
 
 COLOURS = [(0, 255, 255), (255, 0, 255), (255, 255, 0), (0, 255, 0)]  # BGR: yellow, magenta, cyan, green
 GREY, RIM = (170, 170, 170), (0, 140, 255)
+REFUSED = {"through_grain": (0, 0, 255), "older_material": (255, 128, 0)}  # ticks at refused stubs: red, blue
 VIEW, ZOOM = 64, 3
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 
@@ -49,8 +52,13 @@ def _cut(line: np.ndarray, length: float) -> np.ndarray:
 
 def _event(res: dict) -> int | None:
     """The bin index (from the first bin read) the sheet is about: the second own tube's start, else the first
-    uncounted tube's, else the first tube's."""
-    for tubes in (res["tubes"][1:2], res["others"][:1], res["tubes"][:1]):
+    start refused as a tube coming out from under the grain, else the first uncounted tube's, else the first tube's."""
+    if len(res["tubes"]) >= 2:
+        return res["tubes"][1]["emerge_bin"] - res["first_bin"]
+    through = [r["bin"] for r in res["rejected"] if r["why"] == "through_grain"]
+    if through:
+        return int(through[0])
+    for tubes in (res["others"][:1], res["tubes"][:1]):
         if tubes:
             return tubes[0]["emerge_bin"] - res["first_bin"]
     return None
@@ -130,6 +138,13 @@ def sheet(renderer, prob, meta, grain: dict, others: list[dict], st: Settings, d
         u8 = cv2.cvtColor(renderer.to_display(img, win, ZOOM), cv2.COLOR_GRAY2BGR)
         if mark:
             cv2.circle(u8, (view * ZOOM, view * ZOOM), int(round(gr * ZOOM)), RIM, 1, cv2.LINE_AA)
+            for r in res["rejected"]:  # stubs refused so far: a tick outside the rim where each was
+                col = REFUSED.get(r["why"].split(":")[0])
+                if col is not None and r["bin"] <= t:
+                    a = np.deg2rad(r["deg"])
+                    x0, x1 = (int(round((view + rr * np.cos(a)) * ZOOM)) for rr in (gr + 3, gr + 8))
+                    y0, y1 = (int(round((view + rr * np.sin(a)) * ZOOM)) for rr in (gr + 3, gr + 8))
+                    cv2.line(u8, (x0, y0), (x1, y1), col, 2, cv2.LINE_AA)
             for tube, ln, col, w in lines:
                 L = float(tube["length_px"][t]) if t < len(tube["length_px"]) else 0.0
                 if L > 0:

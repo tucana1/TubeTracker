@@ -1,0 +1,22 @@
+{
+ "about": "Every grain the multi-tube detector flagged on the real movies, classified from its contact sheet by Claude (not the investigator). round 1: the first rules (commit 83e8625); round 2: with the through-grain and late-start refusals. See audit.py for the classes.",
+ "grains": {
+  "ld": {
+   "g018": {"class": "neighbour", "round": 0, "note": "clump of four; one 'tube' ran along the neighbour's edge (start in its band), the other leaves between this grain and the one above"}
+  },
+  "m2": {
+   "g010": {"class": "foreign", "round": 1, "note": "not a clean grain (sits in a thick tube, moved 42 px); the second 'tube' is a blurred tube passing underneath, there in 2 bins"},
+   "g011": {"class": "foreign", "round": 1, "note": "a tube from the left reaches the grain by bin 255 and comes out on the right from bin 263: it passes under the grain (own tube: the loop top left)"},
+   "g016": {"class": "rim", "round": 1, "note": "a dark crescent lying on the rim (there from the start); the map marks 15.2 px of it over 69 bins"},
+   "g023": {"class": "foreign", "round": 1, "note": "a tube arriving from the lower left goes on under the grain and out to the upper right, faint and out of focus, from bin 302"},
+   "g026": {"class": "foreign", "round": 1, "note": "a thick bright tube from the upper left passes over the grain and out at the lower right from bin 299"},
+   "g041": {"class": "moved", "round": 1, "note": "clump, moved 36 px, the followed place is off the grain; the second 'tube' is a 16 px rim mark (172 bins to 15 px, no tip seen)"},
+   "g065": {"class": "second?", "round": 1, "note": "from bin ~93, as the main tube starts at the bottom, a dark bud appears on the opposite side (upper left) and stays short (~10 px); the 63 px read is a foreign tube that passes there later"},
+   "g066": {"class": "rim", "round": 1, "note": "a mark arriving in the last 6 bins of the movie (a blurred tube passing above); the persistence test has nothing to test it against there"},
+   "g067": {"class": "foreign", "round": 1, "note": "a faint tube from the top passes under the grain and runs on down beside the grain's own tube from bin 267 (map: there at once)"},
+   "g070": {"class": "foreign", "round": 1, "note": "clump; the first 'tube' follows the neighbour's thick tube, the second a blurred tube passing above from bin 300"},
+   "g074": {"class": "foreign", "round": 1, "note": "a thin tube from the upper left passes under the grain and out at the lower right from bin 288"},
+   "g085": {"class": "foreign", "round": 1, "note": "a tube from below passes under the grain and out at the top from bin 245"}
+  }
+ }
+}
