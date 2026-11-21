@@ -108,6 +108,10 @@ class SynthConfig:
     focus_bins: float = 8.0              # smoothing of the focus wander (bins)
     focus_max_px: float = 2.0            # limit of the focus shift; beyond 2 px the halo change grows linearly
     jitter_px: tuple = (0.0, 0.0)        # each grain's own slow wander: largest excursion (px), log-uniform in this
+    # more than one tube from a grain (prototypes/multi_tube), off by default. Second tubes are drawn from their own
+    # generator after everything else: a scene with them is the scene without them (same seed) plus those tubes
+    p_second: float = 0.0                # a scored grain with a tube grows a second one (its own onset, rate, look)...
+    second_sep_deg: float = 60.0         # ...leaving the rim at least this far round it from the first tube's exit
 
 
 # v6's realism options (their defaults switch them off). The grain's own change was calibrated on its size inside
@@ -117,6 +121,9 @@ V6_REALISM = dict(tip_bulb=(0.5, 1.2), tip_bulb_px=(2.0, 4.0), tip_round=True, b
                   body_bins=(10.0, 30.0), body_lead_bins=(-30.0, 4.0), p_body=0.8, p_body_idle=0.3,
                   focus_px=3.0, focus_grain_px=1.2, focus_bins=4.0, focus_max_px=3.0, jitter_px=(0.3, 4.0))
 _V6_DEFAULTS = {k: SynthConfig.__dataclass_fields__[k].default for k in V6_REALISM}
+# options added after v6: like v6's, left out of a truth file's config while at their defaults (older truth files
+# stay as they were)
+_LATER_DEFAULTS = {k: SynthConfig.__dataclass_fields__[k].default for k in ("p_second", "second_sep_deg")}
 
 
 def preset(name: str, **kw) -> SynthConfig:
@@ -231,6 +238,7 @@ class Tube:
     sway_base: float = 20.0
     bulb: float = 0.0                            # v6: extra width at the apex (x width), before TIP_WIDTH_MAX
     bulb_px: float = 3.0                         # ...fading over this far back from the apex
+    second: bool = False                         # its grain's second tube (SynthConfig.p_second)
     _anchor_maps: dict = field(default_factory=dict)
     _sway_maps: dict = field(default_factory=dict)
 
@@ -351,17 +359,18 @@ def _sprite(background: np.ndarray, g: dict, rim: float = 5.0) -> tuple[np.ndarr
 
 def _grow_path(rng, g: dict, obstacles: list[tuple[float, float, float]], lines: list[np.ndarray],
                max_len: float, shape: tuple[int, int], curvature: float, tries: int = 40, turn: float = 0.0,
-               free: bool = False) -> np.ndarray:
+               free: bool = False, exit_range: tuple[float, float] | None = None) -> np.ndarray:
     """Centreline from a random exit on the grain rim, avoiding other grains, tubes and the border.
 
     ``turn`` (rad per px) makes it curl (it then also avoids itself); a ``free`` tube ignores
     other grains and tubes. Keeps the longest of up to ``tries`` attempts; stops early once
-    one reaches max_len.
+    one reaches max_len. ``exit_range``: the exit's angle (rad) is drawn from this interval instead of the
+    whole rim (a second tube keeps clear of the first one's exit).
     """
     h, w = shape
     best = np.zeros((0, 2))
     for _ in range(tries):
-        a = rng.uniform(0, 2 * np.pi)
+        a = rng.uniform(0, 2 * np.pi) if exit_range is None else rng.uniform(*exit_range)
         pts = [np.array([g["x"] + g["r"] * np.cos(a), g["y"] + g["r"] * np.sin(a)])]
         heading = a + rng.normal(0, 0.25)
         for _ in range(int(max_len / 0.25)):
@@ -517,11 +526,15 @@ class Scene:
                 t.move = self.moves.get(t.grain["id"])
             if t.grain["id"] in self.arriving:
                 t.info["arriving"] = True
+        if cfg.p_second > 0:  # second tubes, from their own generator: nothing above or below is drawn differently
+            self._second_tubes(obstacles, lines, varied)
         # v6 draws come from their own generator: the scene above (and its noise) is v5's for the same seed
         v6 = any(getattr(cfg, k) != v for k, v in _V6_DEFAULTS.items())
         rng6 = np.random.default_rng([cfg.seed, 6]) if v6 else None
         if cfg.tip_bulb[1] > 0:
             for t in self.tubes:
+                if t.second:  # drawn with the tube (_second_tubes)
+                    continue
                 t.bulb = float(rng6.uniform(*cfg.tip_bulb))
                 t.bulb_px = float(rng6.uniform(*cfg.tip_bulb_px))
                 t.info["bulb"] = round(t.bulb, 3)
@@ -571,6 +584,79 @@ class Scene:
         if v6 and (cfg.body_change[1] > 0 or cfg.focus_px > 0 or cfg.focus_grain_px > 0 or cfg.jitter_px[1] > 0):
             self._grain_dynamics(rng6, census, original)
 
+    def _second_tubes(self, obstacles: list[tuple[float, float, float]], lines: list[np.ndarray], varied: bool) -> None:
+        """``cfg.p_second``: a scored grain with a tube grows a second one from another place of its rim, with its
+        own onset, rate, slow start and contrast (and, where the preset has them, pauses, a stop, a curl, sway, a
+        look that changes with age; light-cored or dark as the first). It leaves the rim at least ``second_sep_deg``
+        round it from the first tube's exit and 40 degrees from a particle docked on the grain, keeps clear of every
+        other tube and grain (it is never ``free``; a grain with no room for one keeps one tube), and turns, drifts
+        or bends with its grain exactly as the first tube does. All of it is drawn from a generator of its own after
+        the rest of the scene: grains, first tubes, debris, drift and noise are those of the scene without second
+        tubes. The new tubes are appended to ``self.tubes`` (``Tube.second``), after every first tube."""
+        cfg, fpb = self.cfg, self.cfg.frames_per_bin
+        rng = np.random.default_rng([cfg.seed, 7])
+        sep, clear = math.radians(cfg.second_sep_deg), math.radians(40.0)
+        docked: dict[str, list[float]] = {}
+        for g, phi, *_ in self.docks:
+            docked.setdefault(g["id"], []).append(float(phi))
+        added = []
+        for t in list(self.tubes):
+            if not t.scored or rng.random() >= cfg.p_second:
+                continue
+            g = t.grain
+            a1 = math.atan2(t.path[0, 1] - g["y"], t.path[0, 0] - g["x"])
+            free_rim = [(a1 + sep, a1 + 2 * np.pi - sep)]  # the rim left for a second exit, as intervals from a1 on
+            for phi in docked.get(g["id"], []):
+                u = a1 + (phi - a1) % (2 * np.pi)
+                free_rim = [(lo, hi) for a, b in free_rim for lo, hi in ((a, min(b, u - clear)), (max(a, u + clear), b))
+                            if hi - lo > 1e-3]
+            if not free_rim:
+                continue
+            spans = np.array([hi - lo for lo, hi in free_rim])
+            exit_range = free_rim[int(rng.choice(len(free_rim), p=spans / spans.sum()))]
+            onset = rng.uniform(*cfg.onset_bins) * fpb
+            rate = rng.uniform(*cfg.rate_px_per_bin) / fpb
+            lag = rng.uniform(*cfg.lag_bins) * fpb
+            turn = (rng.uniform(*cfg.curl_rate) * rng.choice([-1.0, 1.0])
+                    if cfg.p_curl > 0 and rng.random() < cfg.p_curl else 0.0)
+            sched = _schedule(rng, cfg, onset, rate, lag) if varied else None
+            max_len = min(cfg.max_length, (float(sched[-1]) if varied else rate * (cfg.n_frames - onset)) + 6)
+            others = [o for o in obstacles if (o[0], o[1]) != (g["x"], g["y"])]
+            path = _grow_path(rng, g, others, lines, max_len, (self.h, self.w), cfg.curvature, turn=turn,
+                              exit_range=exit_range)
+            if len(path) < 8:
+                continue
+            lines.append(path[::4])
+            t2 = Tube(grain=g, onset=onset, rate=rate, lag=lag, slow=cfg.slow_factor, bright=t.bright,
+                      amp=float(rng.uniform(*cfg.amplitude)), tau=float(rng.uniform(*cfg.maturation_bins) * fpb),
+                      path=path, sched=sched, scored=True, second=True)
+            if cfg.width != (1.0, 1.0):
+                t2.width = float(rng.uniform(*cfg.width))
+            t2.info = {"free": False, "curl_rad_per_px": round(float(turn), 4)}
+            if cfg.p_evolve > 0 and t2.bright and rng.random() < cfg.p_evolve:
+                t2.evolve_tau = float(rng.uniform(*cfg.evolve_bins) * fpb)
+                t2.info["evolves"] = True
+            if g["id"] in self.anchored:  # with its grain, as the first tube: bent at its base, drifting or turning
+                t2.anchor, t2.bend = t.anchor, float(rng.uniform(*cfg.bend_px))
+                t2.info["anchored"] = True
+            else:
+                t2.rot, t2.move = t.rot, t.move
+            if g["id"] in self.arriving:
+                t2.info["arriving"] = True
+            if cfg.p_sway > 0 and rng.random() < cfg.p_sway and t2.rot is None and g["id"] not in self.moves:
+                walk = cv2.GaussianBlur(np.cumsum(rng.normal(0, 1, cfg.n_frames)).reshape(1, -1), (0, 0),
+                                        15 * fpb).ravel()
+                walk -= walk[-1]
+                t2.sway = walk / (np.abs(walk).max() + 1e-9) * rng.uniform(*cfg.sway_px)
+                t2.sway_base = float(rng.uniform(*cfg.sway_base_px))
+                t2.info["sways_px"] = round(float(np.abs(t2.sway).max()), 2)
+            if cfg.tip_bulb[1] > 0:
+                t2.bulb = float(rng.uniform(*cfg.tip_bulb))
+                t2.bulb_px = float(rng.uniform(*cfg.tip_bulb_px))
+                t2.info["bulb"] = round(t2.bulb, 3)
+            added.append(t2)
+        self.tubes += added
+
     def _grain_dynamics(self, rng, census: list[dict], original: np.ndarray) -> None:
         """v6: every grain becomes a sprite whose focus, position (sub-pixel) and interior change over time,
         relative to the reference bins: rim rings and crescents, and cytoplasm moving at germination."""
@@ -585,6 +671,8 @@ class Scene:
             self.focus = np.clip(phi - phi[int(ref)], -cfg.focus_max_px, cfg.focus_max_px)
         first = {}  # grain -> (onset, exit angle) of its first tube
         for t in self.tubes:
+            if t.second:  # the grain's own change goes with its first tube, as in the scene without second tubes
+                continue
             a = math.atan2(t.path[0, 1] - t.grain["y"], t.path[0, 0] - t.grain["x"])
             if t.grain["id"] not in first or t.onset < first[t.grain["id"]][0]:
                 first[t.grain["id"]] = (t.onset, a)
@@ -793,7 +881,10 @@ class Scene:
         centres = np.array([b * fpb + fpb // 2 for b in range(n_bins)])
         grains, labels = {}, {}
         docked = {g["id"]: (start, phi) for g, phi, _, _, _, start in self.docks}
+        second = {t.grain["id"]: t for t in self.tubes if t.second}  # census grain -> its second tube (cfg.p_second)
         for i, t in enumerate(self.tubes):
+            if t.second:  # written with its grain's first tube: truth["second"]
+                continue
             gid = f"s{i + 1:03d}" if t.scored else f"f{i + 1:03d}"
             grains[gid] = {**{k: t.grain[k] for k in ("x", "y", "r")}, "id": gid, "isolated": t.scored,
                            "source": "synthetic", "census_id": t.grain["id"]}
@@ -820,6 +911,8 @@ class Scene:
                                                       else 0.0),
                                      "dock_frame": docked.get(t.grain["id"], (None,))[0],
                                      "path_rel": np.round(t.path[::8] - [t.grain["x"], t.grain["y"]], 2).tolist()}}
+            if t.scored and t.grain["id"] in second:
+                labels[gid]["truth"]["second"] = self._second_truth(second[t.grain["id"]], t, centres)
         for j, g in enumerate(self.controls):
             gid = f"c{j + 1:03d}"
             grains[gid] = {**{k: g[k] for k in ("x", "y", "r")}, "id": gid, "isolated": True, "source": "synthetic",
@@ -833,10 +926,30 @@ class Scene:
                                      "anchored": g["id"] in self.anchored, "arriving": g["id"] in self.arriving,
                                      **({"body_change": self.dyn.get(g["id"], {}).get("body_change")}
                                         if self.dyn else {})}}
-        config = {k: v for k, v in asdict(cfg).items() if k not in _V6_DEFAULTS or v != _V6_DEFAULTS[k]}
+        quiet = {**_V6_DEFAULTS, **_LATER_DEFAULTS}  # options not written while at their defaults
+        config = {k: v for k, v in asdict(cfg).items() if k not in quiet or v != quiet[k]}
         return {"schema": "sparsetrack.bench.v1", "origin": f"synthetic movie {name}", "config": config,
                 "frames_per_bin": fpb, "n_bins": n_bins, "grains": grains, "labels": labels,
                 "retest": {"grains": [], "labels": {}}}
+
+    def _second_truth(self, t: Tube, first: Tube, centres: np.ndarray) -> dict:
+        """A second tube's truth, kept under its grain's label as ``truth["second"]``: timing, look and route as the
+        first tube's own entries, where it leaves the rim ("exit_deg": degrees in image axes, 0 = +x, 90 = +y, down
+        on screen; of the tube as drawn at the end, when a turning grain is back at 0), how far round the rim that
+        is from the first tube's exit, and its length at every bin (the first tube has a trace every 12 bins)."""
+        fpb, g = self.cfg.frames_per_bin, t.grain
+        L = t.length(centres.astype(float))
+        visible = int(np.argmax(L >= 2.0)) if np.any(L >= 2.0) else None
+
+        def exit_deg(q: Tube) -> float:
+            return math.degrees(math.atan2(q.path[0, 1] - g["y"], q.path[0, 0] - g["x"])) % 360.0
+        return {"onset_frame": float(t.onset), "first_visible_frame": None if visible is None else int(centres[visible]),
+                "rate_px_per_bin": t.rate * fpb, "lag_bins": t.lag / fpb, "tau_bins": t.tau / fpb,
+                "bright_core": t.bright, "amplitude": t.amp, "final_length_px": float(L[-1]), "width": t.width,
+                **t.info, "exit_deg": round(exit_deg(t), 2), "first_exit_deg": round(exit_deg(first), 2),
+                "separation_deg": round(abs((exit_deg(t) - exit_deg(first) + 180.0) % 360.0 - 180.0), 2),
+                "length_px": np.round(L, 2).tolist(),
+                "path_rel": np.round(t.path[::8] - [g["x"], g["y"]], 2).tolist()}
 
 
 def make_direct_cache(cache_dir: str | Path, out_cache: str | Path, cfg: SynthConfig, name: str = "synth",
