@@ -1,0 +1,46 @@
+{
+ "about": "Every grain the multi-tube detector flagged on the real movies, classified from its contact sheet by Claude (not the investigator). round 0: the first run on the sparse movie; round 1: the first rules on movie 2 (commit 83e8625); round 2: the frozen rules (commit 113715b: with the through-grain and late-start refusals), all four movies. See audit.py for the classes.",
+ "first_tubes_lost": {
+  "about": "Not flagged grains: isolated grains of movie 2 that had one own tube in the first run (real_v0, 19 Nov) and have none under the frozen rules because the stub was refused as through_grain. Compact sheets in runs/research/multi_tube/audit_r2/m2_lost_first/. Classes here: own = the refused tube looks like the grain's own; own? = probably; unclear.",
+  "m2": {
+   "g106": {"class": "own", "note": "a bright bump at the lower right from bin ~106 grows into a tube that curls up to the right (~50 px): the grain's own; refused because older foreign material and a dark docked body sit on the grain's left"},
+   "g095": {"class": "own?", "note": "a nub on the left rim is there by bin 118, before the upper neighbour's tube reaches the top of the grain; it grows away to the left (90 px in the first run)"},
+   "g061": {"class": "own?", "note": "a neighbour's tube grows straight into the grain's upper left (bin ~74-84); the bright stub at the lower right is already there at bin 74, as that tube only arrives: too early to be it coming out from under the grain"},
+   "g013": {"class": "unclear", "note": "a tangle of bodies and tubes; a light-cored stub grows down from the bottom from bin ~306; whose it is cannot be told"}
+  }
+ },
+ "grains": {
+  "ld": {
+   "g018": {"class": "neighbour", "round": 0, "note": "clump of four; one 'tube' ran along the neighbour's edge (start in its band), the other leaves between this grain and the one above"}
+  },
+  "m2": {
+   "g010": {"class": "foreign", "round": 1, "note": "not a clean grain (sits in a thick tube, moved 42 px); the second 'tube' is a blurred tube passing underneath, there in 2 bins"},
+   "g011": {"class": "foreign", "round": 1, "note": "a tube from the left reaches the grain by bin 255 and comes out on the right from bin 263: it passes under the grain (own tube: the loop top left)"},
+   "g016": {"class": "rim", "round": 2, "note": "a dark crescent lying on the rim (there from the start); the map marks 15.2 px of it over 69 bins"},
+   "g023": {"class": "foreign", "round": 1, "note": "a tube arriving from the lower left goes on under the grain and out to the upper right, faint and out of focus, from bin 302"},
+   "g026": {"class": "foreign", "round": 1, "note": "a thick bright tube from the upper left passes over the grain and out at the lower right from bin 299"},
+   "g041": {"class": "moved", "round": 1, "note": "clump, moved 36 px, the followed place is off the grain; the second 'tube' is a 16 px rim mark (172 bins to 15 px, no tip seen)"},
+   "g065": {"class": "second?", "round": 2, "note": "from bin ~93, as the main tube starts at the bottom, a dark bud appears on the opposite side (upper left) and stays short (~10 px); the 63 px read is a foreign tube that passes there later"},
+   "g066": {"class": "rim", "round": 1, "note": "a mark arriving in the last 6 bins of the movie (a blurred tube passing above); the persistence test has nothing to test it against there"},
+   "g067": {"class": "foreign", "round": 1, "note": "a faint tube from the top passes under the grain and runs on down beside the grain's own tube from bin 267 (map: there at once)"},
+   "g070": {"class": "foreign", "round": 1, "note": "clump; the first 'tube' follows the neighbour's thick tube, the second a blurred tube passing above from bin 300"},
+   "g074": {"class": "foreign", "round": 1, "note": "a thin tube from the upper left passes under the grain and out at the lower right from bin 288"},
+   "g085": {"class": "foreign", "round": 1, "note": "a tube from below passes under the grain and out at the top from bin 245"}
+  },
+  "m1": {
+   "g001": {"class": "rim", "round": 2, "note": "grain at the top edge of the frame (moved 75 px); the second 'tube' is 20 px of the frame-edge streak above it"},
+   "g033": {"class": "rim", "round": 2, "note": "one real tube (lower left, from bin 36); the other is a nub on the right rim there from the start, marked slowly (141 bins to 15 px, no tip seen), later run on along a passing tube"},
+   "g044": {"class": "rim", "round": 2, "note": "the grain shows three bumps on its rim (its pores?) before anything grows; the tube leaves the upper-left one from bin 25; the upper-right bump is marked slowly (93 bins to 15 px) and later runs into crossing tubes. No second tube, but the bumps are worth a look"},
+   "g058": {"class": "rim", "round": 2, "note": "a dark body sits on the grain's upper left from the start; the map marks the neck between them (64 bins to 15 px) and later a tube passing behind it; the real tube leaves lower left from bin 21"},
+   "g059": {"class": "neighbour", "round": 2, "note": "two touching grains; own tube at the bottom (bin 32), and a thin tube from the junction of the two grains from bin 51: whose it is cannot be told"},
+   "g068": {"class": "moved", "round": 2, "note": "grain at the bottom-left edge of the frame, drifting out (lost at bin 328); both 'tubes' are edge streaks and a blurred fan"}
+  },
+  "wt": {
+   "g016": {"class": "foreign", "round": 2, "note": "the left neighbour's tube reaches the grain's upper left (refused there) and goes on over its top edge to the upper right from bin 104: a grazing pass, entry and exit ~70 degrees apart, so not 'opposite'"},
+   "g019": {"class": "foreign", "round": 2, "note": "the left neighbour's bright tube reaches the grain's left side at bin ~55 (refused there), turns down along the rim and goes on: its lower wall arrived as a piece of its own 40 degrees further round"},
+   "g026": {"class": "second?", "round": 2, "note": "a short stub at the lower right from bin 37 that stays ~6-8 px (read 23 px), 110 bins before the main tube appears over the grain and grows up right (bin 147): an aborted first tube, or a pore bulge"},
+   "g037": {"class": "moved", "round": 2, "note": "moved 57 px and turned; one real thin tube at the top from bin 13; the others are a rim crescent (90 bins to 15 px) and passing tubes later"},
+   "g046": {"class": "moved", "round": 2, "note": "the grain's own thick tube (lower left, bin 35) shifts sideways late in the movie; its new place reads as a stub at the bottom from bin 276 (no growing tip seen there)"}
+  }
+ }
+}
