@@ -56,9 +56,10 @@ DET_CLIP3 = 127.0 / 24.0
 DET_CTX = {2: 64, 3: 96}   # context round each of the 2 x 2 tiles the frame is run in (version 3: as maps3.py)
 P_SCALE_MAP = 250.0   # tube maps are uint8 P x this (learned.P_SCALE)
 
-# the tip detector the reader uses by default: version 3, trained on the human traces of ld, m2 and m1
-# (prototypes/tip_detector; the frozen candidate's, sha1 87fcc28f)
-MODEL = Path(__file__).parent / "models" / "tips_v3_all.pt"
+# the tip detector the reader uses by default (0.10.0 on): version 3's recipe on the human traces of the four labelled
+# movies (prototypes/four_movies/train.sh, "tip4_all"; sha1 c41e1dba). 0.9.x: tips_v3_all.pt (ld, m2 and m1; the
+# frozen candidate's, sha1 87fcc28f), kept in models/ for replays
+MODEL = Path(__file__).parent / "models" / "tips_v4_all.pt"
 
 # the Viterbi's settings: tuned on the sparse movie (ld) alone on the version 3 detector's candidates and applied
 # unchanged to movies 2 and 1 (prototypes/tip_trajectory/weights_ld_v3.json, as frozen; override with
@@ -771,13 +772,21 @@ def read(res: dict, renderer: Renderer, prob: Renderer, meta: dict, grain: dict,
                 last = mid_correction(bins[b]["bodies"][k] + drift[b], P)
             if k != -1:
                 L[i] += last
-    if w.get("iso", True):
-        L[t0:] = _isotonic(L[t0:])
     tips, last = [], None
     for i, k in enumerate(choice):
         if k >= 0:
             last = bins[rs + i]["tips"][k]
         tips.append(None if last is None else [round(float(last[0]), 2), round(float(last[1]), 2)])
+    if getattr(p, "young_exit", "off") == "learned":  # young tubes measured from the learned exit (exitpoint.py)
+        from . import exitpoint
+        model = getattr(p, "young_exit_model", None) or exitpoint.MODEL
+        if Path(model).exists():
+            L, changed = exitpoint.remeasure(L, tips, list(range(rs, nb)), renderer, meta,
+                                             (grain["x"], grain["y"], grain["r"]), drift, exitpoint.load(model, "cpu"))
+            if changed:
+                out["flags"].append("young:learned_exit")
+    if w.get("iso", True):
+        L[t0:] = _isotonic(L[t0:])
     first = next(t for t in tips if t is not None)
     tips = [first if t is None else t for t in tips]
     kb = max(((rs + i, int(k)) for i, k in enumerate(choice) if k >= 0), key=lambda q: (L[q[0] - rs], q[0]))

@@ -1,12 +1,17 @@
 """A SparseTrack variant on one labelled movie's scored grains, each movie read with networks that never saw it.
 
-    python -m prototypes.four_movies.bench NAME MOVIE [key=value ...] [--base BASENAME] [--only-flag FLAG]
+    python -m prototypes.four_movies.bench NAME MOVIE [key=value ...] [--base BASENAME] [--only-flag FLAG] [--stack 0.9]
 
 Writes runs/research/four_movies/bench/<movie>_<NAME>/ (predictions.json, bench.json) and prints the scores, paired
 against <movie>_<BASENAME> when given. ``--only-flag FLAG`` (with --base): only the grains whose base reading carries a
 flag starting with FLAG are read again, the others are the base's (for a change that touches only those grains).
-Tip-detector maps: the fold that never saw the movie (ld tip3_m2m1, m2 tip3_ldm1, m1 tip3_ldm2; the wild type the
-shipped all-movie detector, trained before it existed) unless ``tiptraj_det=`` says otherwise."""
+
+The networks (``HELD_OUT``; any key=value overrides): the tube network, the tip detector's maps and the exit network
+of the fold that never saw the movie (tube networks: runs/tube_net/tn4_<the other three>; the wild type: the 0.8.0
+recipe's ld + m2 + m1 network; tip detector: version 4 folds, the wild type the version 3 all-movie one, trained
+before it existed; exit: runs/research/exit_point/exit_<the other three>).
+``--stack 0.9``: as the readings named base, follow, det4, tn4 and v10 were made (before 3 Dec 2026): the 0.9.x
+shipped tube network (ld and m2 are in its training), the version 3 detector folds, no learned exit."""
 from __future__ import annotations
 
 import json
@@ -25,6 +30,14 @@ MOVIES = {"ld": ("runs/sparsetrack/ld", "benchmark/labels/ld_v1.json", "runs/res
           "m2": ("runs/sparsetrack/m2", "benchmark/labels/m2_v1.json", "runs/research/tip_detector/det3/tip3_ldm1/m2"),
           "m1": ("runs/sparsetrack/m1", "benchmark/labels/m1_v1.json", "runs/research/tip_detector/det3/tip3_ldm2/m1"),
           "wt": ("runs/sparsetrack/heldout_WT-HZ-10-7-26", "benchmark/labels/heldout_WT-HZ-10-7-26_v1.json", None)}
+TD, EP = "runs/research/tip_detector/det4", "runs/research/exit_point"
+HELD_OUT = {"ld": {"model": "runs/tube_net/tn4_m2m1wt.pt", "tiptraj_det": f"{TD}/tip4_m2m1wt/ld", "young_exit_model": f"{EP}/exit_m2m1wt.pt"},
+            "m2": {"model": "runs/tube_net/tn4_ldm1wt.pt", "tiptraj_det": f"{TD}/tip4_ldm1wt/m2", "young_exit_model": f"{EP}/exit_ldm1wt.pt"},
+            "m1": {"model": "runs/tube_net/tn4_ldm2wt.pt", "tiptraj_det": f"{TD}/tip4_ldm2wt/m1", "young_exit_model": f"{EP}/exit_ldm2wt.pt"},
+            "wt": {"model": "prototypes/learned_flood/models/tubes_bn_real_ld_m2_m1.pt",
+                   "tiptraj_det": "runs/sparsetrack/heldout_WT-HZ-10-7-26/det_tips_v3_all", "young_exit_model": f"{EP}/exit_ldm2m1.pt"}}
+STACK_09 = {m: {"model": "sparsetrack/models/tubes_bn_real_ld_m2.pt", "young_exit": "off", **({"tiptraj_det": v[2]} if v[2] else
+                {"tiptraj_det": "runs/sparsetrack/heldout_WT-HZ-10-7-26/det_tips_v3_all"})} for m, v in MOVIES.items()}
 
 
 def scored(lab: dict) -> list[str]:
@@ -42,13 +55,14 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     base = argv.pop(argv.index("--base") + 1) if "--base" in argv else None
     only_flag = argv.pop(argv.index("--only-flag") + 1) if "--only-flag" in argv else None
-    argv = [a for a in argv if a not in ("--base", "--only-flag")]
+    stack = argv.pop(argv.index("--stack") + 1) if "--stack" in argv else "held_out"
+    argv = [a for a in argv if a not in ("--base", "--only-flag", "--stack")]
     name, movie, sets = argv[0], argv[1], argv[2:]
-    cache, labels, det = MOVIES[movie]
+    cache, labels, _ = MOVIES[movie]
     names = {f.name for f in fields(Params)}
     kw = {"workers": 2}
-    if det:
-        kw["tiptraj_det"] = str(REPO / det)
+    for k, v in (STACK_09 if stack == "0.9" else HELD_OUT)[movie].items():
+        kw[k] = str(REPO / v) if "/" in v else v
     for kv in sets:
         k, v = kv.split("=", 1)
         if k not in names:

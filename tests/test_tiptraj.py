@@ -64,13 +64,15 @@ def test_holds_through_a_gap_in_the_maps():
 
 
 def test_on_by_default_as_frozen():
-    """0.9.0's defaults are the frozen candidate (tag sparsetrack-0.9.0-candidate): its detector, its weights file's
-    settings, lengths along the middle of the band."""
+    """The defaults are the frozen candidate's (tag sparsetrack-0.9.0-candidate): its weights file's settings, lengths
+    along the middle of the band; from 0.10.0 with the detector of the same recipe trained on the four labelled
+    movies (the candidate's own, tips_v3_all.pt, stays in the package for replays)."""
     import json
     from pathlib import Path
     p = Params()
     assert p.tiptraj == "flood" and p.tiptraj_mid is True and p.tiptraj_guided is False
-    assert p.tiptraj_model is None and tiptraj.MODEL.name == "tips_v3_all.pt" and tiptraj.MODEL.exists()
+    assert p.tiptraj_model is None and tiptraj.MODEL.name == "tips_v4_all.pt" and tiptraj.MODEL.exists()
+    assert (tiptraj.MODEL.parent / "tips_v3_all.pt").exists()
     frozen = Path(__file__).parents[1] / "prototypes" / "tip_trajectory" / "weights_ld_v3.json"
     best = json.loads(frozen.read_text())["best"]
     assert tiptraj.weights(p) == {k: best[k] for k in tiptraj.WEIGHTS}
@@ -137,7 +139,7 @@ def test_read_replaces_a_reading():
     res = {"id": "g1", "x": X0, "y": Y0, "r": R, "flags": ["reader:flood", "onset_lookback:3"], "status": "emerged_within",
            "onset_frame": 150, "length": {"frames": [b * 300 + 150 for b in range(N)], "px": [0.0] * N},
            "path_by_bin": {"routes": [], "index": []}}
-    p = Params(tiptraj="flood", tiptraj_half=80, tiptraj_weights='{"det_norm": 0}')
+    p = Params(tiptraj="flood", tiptraj_half=80, tiptraj_weights='{"det_norm": 0}', young_exit="off")
     out = tiptraj.read(res, f, f, meta, {"x": X0, "y": Y0, "r": R}, p, f)
     assert out["status"] == "emerged_within" and "reader:tiptraj" in out["flags"] and "reader:flood" in out["flags"]
     assert not any(fl.startswith("onset_lookback") for fl in out["flags"]) and "path_by_bin" not in out
@@ -147,6 +149,55 @@ def test_read_replaces_a_reading():
     tip = out["tip"]["xy"][-1]
     assert abs(tip[0] - tip_at(N - 1)) <= 3 and abs(tip[1] - Y0) <= 3
     assert len(out["path"]) >= 2 and abs(out["path"][0][1] - Y0) <= 3
+
+
+def test_young_lengths_are_measured_from_the_learned_exit(monkeypatch):
+    """With ``young_exit="learned"`` the reader's young lengths are the distance from the exit network's exit to its
+    own tip (sparsetrack/exitpoint.py); a tube past the fade keeps the reader's length. The stand-in network marks a
+    bright spot 3 px beyond the rim: the tube starts 3 px farther out than the reader has it."""
+    import pytest
+    torch = pytest.importorskip("torch")
+    from sparsetrack import exitpoint
+
+    class Bright(torch.nn.Module):
+        channels = ("A",)
+
+        def __init__(self):
+            super().__init__()
+            self.p = torch.nn.Parameter(torch.zeros(1))
+
+        def forward(self, x):
+            return torch.cat([4.0 * (x[:, :1] - 2.0), x[:, :1]], 1)
+
+    class Spot(_Frames):
+        shifts = np.zeros((N, 2))
+
+        def crop(self, b, cx, cy, half):
+            yy, xx = np.mgrid[0:2 * half, 0:2 * half].astype(np.float32) + 0.5
+            img = np.where(np.hypot(xx - half, yy - half) <= R, 60.0, 120.0).astype(np.float32)
+            if b >= 10:   # the exit: 3 px beyond the rim on the tube's side (the crop is centred on the grain)
+                img += 80.0 * np.exp(-((xx - half - (X0 + R + 3.0 - cx)) ** 2 + (yy - half - (Y0 - cy)) ** 2) / (2 * 1.5 ** 2))
+            return img
+
+    monkeypatch.setattr(exitpoint, "load", lambda path, device=None: Bright().eval())
+    f = Spot()
+    meta = {"ref_start": 0, "n_bins": N, "frames_per_bin": 300}
+    res = {"id": "g1", "x": X0, "y": Y0, "r": R, "flags": [], "status": "emerged_within", "onset_frame": 150,
+           "length": {"frames": [b * 300 + 150 for b in range(N)], "px": [0.0] * N}}
+    grain = {"x": X0, "y": Y0, "r": R}
+    kw = dict(tiptraj="flood", tiptraj_half=80, tiptraj_weights='{"det_norm": 0}')
+    own = tiptraj.read(res, f, f, meta, grain, Params(young_exit="off", **kw), f)
+    out = tiptraj.read(res, f, f, meta, grain, Params(**kw), f)
+    assert "young:learned_exit" in out["flags"] and "young:learned_exit" not in own["flags"]
+    L0, L1 = np.asarray(own["length"]["px"]), np.asarray(out["length"]["px"])
+    tips = np.asarray(out["tip"]["xy"], float)
+    young = (L0 > 0) & (L0 <= 14.0) & (np.arange(N) >= 12)   # (the spot is in every pooled bin from 10 on)
+    assert young.sum() >= 3
+    want = tips[young, 0] - (X0 + R + 3.0) + exitpoint.C_TIP           # from the spot to the reader's own tip
+    assert np.allclose(L1[young], want, atol=1.0) and np.all(L1[young] < L0[young] - 1.0)
+    old = L0 >= exitpoint.FADE
+    assert old.any() and np.allclose(L1[old], L0[old]) and (np.diff(L1) >= -1e-9).all()
+    assert out["onset_frame"] == own["onset_frame"] and out["tip"] == own["tip"]
 
 
 # ----------------------------------------------------------------------------- detector checkpoints (v2 and v3)

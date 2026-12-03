@@ -62,8 +62,9 @@ from .review import lengths_by_bin, trace_confidence
 
 SCHEMA = "sparsetrack.selftrain.v1"
 UNSAFE = ("touches:", "drift_rejected", "shared_change_split", "rotates:", "onset_at_focus_change")
-# the shipped network's own training data (prototypes/learned_flood/models/tubes_bn_real_ld_m2.recipe.sh): its ld and
-# movie 2 trace crops and one shard of each synthetic family; paths in the main checkout (data not in git)
+# training data to mix in so that the network does not forget (the 0.9.x network's own, prototypes/learned_flood/
+# models/tubes_bn_real_ld_m2.recipe.sh): the ld and movie 2 trace crops and one shard of each synthetic family;
+# paths in the main checkout (data not in git)
 DEFAULT_REPLAY = ("runs/tube_net/shards/real3_ld.npz", "runs/tube_net/shards/real3_m2.npz",
                   "runs/learned_flood/shards/train_v5m2s10.npz", "runs/synth_v6/shards/train_v6m1_s50.npz")
 IN_SCALE = 20.0          # training inputs: grey levels per unit, relative to the crop's "before" median
