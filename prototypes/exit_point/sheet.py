@@ -1,6 +1,6 @@
 """Contact sheet: traces of a movie with the annotator's exit, the network's, and the census circle.
 
-    python -m prototypes.exit_point.sheet MODEL MOVIE [--young] [--n 48] [--window 12]
+    python -m prototypes.exit_point.sheet MODEL MOVIE [--young] [--worst] [--n 48] [--window 12]
 
 Per trace one tile (the three-bin mean round the grain, 64 px shown at x 5): census circle (grey), the traced path
 (green, its first point the annotator's exit, a green ring), the network's exit from that bin alone (red cross) and
@@ -26,6 +26,7 @@ def main(argv=None):
     ap.add_argument("model")
     ap.add_argument("movie")
     ap.add_argument("--young", action="store_true")
+    ap.add_argument("--worst", action="store_true")
     ap.add_argument("--n", type=int, default=48)
     ap.add_argument("--window", type=int, default=12)
     a = ap.parse_args(argv)
@@ -33,7 +34,11 @@ def main(argv=None):
     z = np.load(OUT / "maps" / f"{a.model}__{a.movie}.npz")
     bins = z["bins"].astype(int)
     rows = {(r["gid"], r["bin"]): r for r in json.loads((OUT / f"net_{a.model}__{a.movie}.json").read_text())["rows"]}
-    K = [k for k in keypoints(mv) if (k["young"] or not a.young) and k["bin"] in set(bins.tolist())][: a.n]
+    K = [k for k in keypoints(mv) if (k["young"] or not a.young) and k["bin"] in set(bins.tolist())]
+    if a.worst:   # the traces the network misses by most first (that bin alone)
+        err = lambda k: -float(np.hypot(*(np.asarray(rows[(k["gid"], k["bin"])]["w0"][:2]) - k["exit"])))
+        K = sorted(K, key=err)
+    K = K[: a.n]
     side, cols = 2 * HALF * ZOOM, 8
     sheet = np.full((-(-len(K) // cols) * (side + 18), cols * side, 3), 255, np.uint8)
     for n, k in enumerate(K):
@@ -54,7 +59,8 @@ def main(argv=None):
         tile[..., 2] = np.clip(tile[..., 2].astype(np.float32) + 255 * np.clip(heat * 2, 0, 1), 0, 255).astype(np.uint8)
         to = lambda p: tuple(int(round(v)) for v in ((np.asarray(p, float) - c + HALF) * ZOOM))
         cv2.circle(tile, to(c), int(round(k["r"] * ZOOM)), (160, 160, 160), 1, cv2.LINE_AA)
-        cv2.polylines(tile, [np.array([to(p) for p in k["path"]], np.int32).reshape(-1, 1, 2)], False, (0, 200, 0), 1, cv2.LINE_AA)
+        path = np.array([to(p) for p in k["path"]], np.int32).reshape(-1, 1, 2)
+        cv2.polylines(tile, [path], False, (0, 200, 0), 1, cv2.LINE_AA)
         cv2.circle(tile, to(k["exit"]), 5, (0, 200, 0), 1, cv2.LINE_AA)
         r = rows.get((gid, b), {})
         txt = f"{gid} b{b} L{k['L']:.0f}"
@@ -64,8 +70,9 @@ def main(argv=None):
                 txt += f" {np.hypot(*(np.asarray(r[key][:2]) - k['exit'])):.1f}"
         y, x = divmod(n, cols)
         sheet[y * (side + 18) + 18:(y + 1) * (side + 18), x * side:(x + 1) * side] = tile
-        cv2.putText(sheet, txt, (x * side + 3, y * (side + 18) + 13), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (0, 0, 0), 1, cv2.LINE_AA)
-    out = OUT / f"sheet_{a.model}__{a.movie}{'_young' if a.young else ''}.png"
+        cv2.putText(sheet, txt, (x * side + 3, y * (side + 18) + 13), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (0, 0, 0), 1,
+                    cv2.LINE_AA)
+    out = OUT / f"sheet_{a.model}__{a.movie}{'_young' if a.young else ''}{'_worst' if a.worst else ''}.png"
     cv2.imwrite(str(out), sheet)
     print(out)
 

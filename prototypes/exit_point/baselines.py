@@ -1,8 +1,9 @@
 """Where a tube starts without the keypoint network: the two rules the tracker has, and two simple fits.
 
 - census: the census circle (radius r from the Hough transform) along the exit direction.
-- edge: the tracker's rule (``sparsetrack/tiptraj.py``): r + the grain's visible edge there, ``analyze.exit_edge`` on the
-  mean of the first three bins, read at the nearest of 72 directions and clipped to +/- ``EDGE_CLIP`` px (``lengths()``).
+- edge: the tracker's rule (``sparsetrack/tiptraj.py``): r + the grain's visible edge there, ``analyze.exit_edge`` on
+  the mean of the first three bins, read at the nearest of 72 directions and clipped to +/- ``EDGE_CLIP`` px
+  (``lengths()``).
 - edge, calibrated: a + b x that offset, (a, b) fitted on the training movies (least absolute deviations).
 - rim profile ridge (the simple learned alternative): the exit's radial offset regressed on oriented radial profiles of
   the version 3 inputs at the trace's bin (``rim_profiles``), ridge strength chosen by grouped cross-validation over the

@@ -9,9 +9,10 @@ For integration (nothing here touches the tracker):
     out["confidence"]  # the pooled heat map's value at the exit (0..1; ~0 on a grain without a tube)
 
 ``offsets``: (n_bins, 2) the grain's offset from its census place at every bin (the tracker's drift,
-``tiptraj.drift_per_bin``); ``bins``: the bins to pool, after the reading's onset. A long tube's grain may turn and take
-the exit with it, so pool a window (``window_exit``) rather than the whole movie where the length at one bin is wanted.
-``per_bin`` gives each bin's own peak (dx, dy, value) for anything else (an onset signal, a track of the exit).
+``tiptraj.drift_per_bin``); ``bins``: the bins to pool, after the reading's onset. A grain may turn and take the exit
+with it (README.md), so where the length at one bin is wanted use ``exit_track``: every bin's exit from the bins within
++/- ``window`` of it (``window=0``: that bin alone). ``per_bin`` gives each bin's own peak (dx, dy, value) for anything
+else (an onset signal).
 
 The network (models/exit_all.pt, trained on the four labelled movies; README.md) reads the tip detector's version 3
 inputs (prototypes/tip_detector/common3.py) on a 96 px crop round the grain and marks where the tube leaves it.

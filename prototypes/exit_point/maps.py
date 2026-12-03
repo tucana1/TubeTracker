@@ -37,7 +37,8 @@ def run(name: str, models: dict, device: str | None = None, stride: int = 1, log
     (OUT / "maps").mkdir(parents=True, exist_ok=True)
     for k in nets:
         np.savez_compressed(OUT / "maps" / f"{k}__{name}.npz", **out[k])
-    log(f"{name}: {len(mv.labels)} grains x {len(bins)} bins x {len(nets)} networks in {time.time() - t0:.0f} s", flush=True)
+    log(f"{name}: {len(mv.labels)} grains x {len(bins)} bins x {len(nets)} networks in {time.time() - t0:.0f} s",
+        flush=True)
 
 
 if __name__ == "__main__":

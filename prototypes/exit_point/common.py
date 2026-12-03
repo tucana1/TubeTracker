@@ -19,7 +19,8 @@ import math
 import cv2
 import numpy as np
 
-from prototypes.tip_detector.common import F_BG, K_BG, MARGIN, MOVIES, OUT as TIP_OUT, REPO, load_net, medbg  # noqa: F401
+from prototypes.tip_detector.common import F_BG, K_BG, MARGIN, MOVIES, REPO, load_net, medbg  # noqa: F401
+from prototypes.tip_detector.common import OUT as TIP_OUT  # noqa: F401
 from prototypes.tip_detector.common3 import CHANNELS3, LAGS, Movie3  # noqa: F401
 from sparsetrack import stack
 from sparsetrack.render import Renderer
@@ -131,9 +132,9 @@ def keypoints(mv: Mov) -> list[dict]:
     for a FULL trace), ``centre`` (the grain at that bin: census + the tool's following), radius and angle of the
     exit round it, and the flags the tables use: ``scored`` (as ``sparsetrack.evaluate.score`` counts lengths: a FULL
     trace, not touching, on an isolated grain), ``young``, ``inside`` (a pore facing the camera)."""
-    out = []
+    out, fpb = [], int(mv.L["frames_per_bin"])
     for gid in sorted(mv.labels):
-        g, lab = mv.grains[gid], mv.labels[gid]
+        g = mv.grains[gid]
         for b, t in mv.traces(gid, ("full", "partial")):
             p = np.asarray(t.get("path_xy_ref") or [], float).reshape(-1, 2)
             if len(p) < 2:
@@ -148,7 +149,7 @@ def keypoints(mv: Mov) -> list[dict]:
                         "isolated": bool(g.get("isolated", True)), "inside": rad < INSIDE * g["r"],
                         "young": full and L < YOUNG, "full": full,
                         "scored": full and not t.get("contact") and bool(g.get("isolated", True)),
-                        "frame": int(t.get("source_frame") or b * mv.L["frames_per_bin"] + mv.L["frames_per_bin"] // 2)})
+                        "frame": int(t.get("source_frame") or b * fpb + fpb // 2)})
     return out
 
 

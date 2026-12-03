@@ -47,8 +47,8 @@ def first_stay(v: np.ndarray, tau: float, hold: int) -> int | None:
 
 
 def grains(mv: Mov) -> list[tuple[str, dict]]:
-    return [(g, mv.labels[g]["onset"]) for g in sorted(mv.labels)
-            if mv.grains[g].get("isolated", True) and (mv.labels[g].get("onset") or {}).get("verdict") == "emerged_within"]
+    return [(g, mv.labels[g]["onset"]) for g in sorted(mv.labels) if mv.grains[g].get("isolated", True)
+            and (mv.labels[g].get("onset") or {}).get("verdict") == "emerged_within"]
 
 
 def errors(mv: Mov, series, tau: float, hold: int, key: str = "pk") -> dict:
@@ -93,7 +93,8 @@ def main(argv=None):
                 if mode == "fixed":
                     tau, hold = FIXED
                 else:
-                    best = max((sum(sum(map(hit, errors(movies[m], ser[m], tau, hold, key).values())) for m in NAMES if m != t),
+                    others = [m for m in NAMES if m != t]
+                    best = max((sum(sum(map(hit, errors(movies[m], ser[m], tau, hold, key).values())) for m in others),
                                 -tau, -hold) for tau in TAUS for hold in HOLDS)
                     tau, hold = -best[1], -best[2]
                 err = errors(movies[t], ser[t], tau, hold, key)

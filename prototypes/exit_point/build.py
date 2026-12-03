@@ -13,7 +13,8 @@ Kinds of sample:
   visible bin, and the grain has no trace of its own there. No body (the tube was shorter or longer).
 - ``pre``: bins before the human onset bracket (last_absent_bin - k, k in PRE_BACK): the grain has NO exit yet.
 - ``none``: a "no tube" trace, and NONE_BINS bins spread over the movie of a grain that never emerged: no exit.
-UNSURE and BURST traces give nothing. Bins whose inputs do not exist (before ref_start + 7, after n_bins - 2) are left out.
+UNSURE and BURST traces give nothing. Bins whose inputs do not exist (before ref_start + 7, after n_bins - 2) are left
+out.
 """
 from __future__ import annotations
 

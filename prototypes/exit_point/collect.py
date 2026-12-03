@@ -30,8 +30,10 @@ from .baselines import edge_at, edges72, rim_profiles
 from .common import HEAT_HALF, OUT, P_SCALE, REPO, SEARCH, Mov, grain_frame, keypoints, origin, peak
 
 READINGS = {
-    "wt": ["runs/research/wt_preview_0.9.1/predictions.json"],
-    "ld": ["runs/research/tip_detector/bench4/ld_v3/predictions.json"],
+    "wt": ["runs/research/four_movies/bench/wt_base/predictions.json",
+           "runs/research/wt_preview_0.9.1/predictions.json"],
+    "ld": ["runs/research/four_movies/bench/ld_base/predictions.json",
+           "runs/research/tip_detector/bench4/ld_v3/predictions.json"],
     "m2": ["runs/research/four_movies/bench/m2_base/predictions.json",
            "runs/research/baselines/base088/m2_real_0/predictions.json"],
     "m1": ["runs/research/four_movies/bench/m1_base/predictions.json",
@@ -87,8 +89,9 @@ def base(name: str, log=print) -> None:
             c = mv.census(gid) + d[b]
             e = k["exit"] - c
             th = math.atan2(e[1], e[0])
+            on = res.get("onset_frame")
             row["trk"] = {"centre": _xy(c), "L": float(res["length"]["px"][i]), "status": res.get("status"),
-                          "onset_bin": None if res.get("onset_frame") is None else int(res["onset_frame"] // mv.L["frames_per_bin"]),
+                          "onset_bin": None if on is None else int(on // mv.L["frames_per_bin"]),
                           "tiptraj": "reader:tiptraj" in (res.get("flags") or []), "edge": edge_at(edges_trk[gid], th)}
             f_h = rim_profiles(mv, b, c, r, th)
             tips = (res.get("tip") or {}).get("xy")
@@ -137,8 +140,8 @@ def net(model: str, name: str, log=print) -> None:
                     stacks[(gid, kind)] = None
                     return None
                 where = mv.census(gid) + drift_per_bin(res, mv.rs, mv.nb)[bins]
-            G = np.stack([grain_frame(H[n].astype(np.float32) / P_SCALE, origin(C[n][0], C[n][1], HEAT_HALF), where[n], S)
-                          for n in range(len(bins))])
+            G = np.stack([grain_frame(H[n].astype(np.float32) / P_SCALE, origin(C[n][0], C[n][1], HEAT_HALF),
+                                      where[n], S) for n in range(len(bins))])
             stacks[(gid, kind)] = (G, where)
         return stacks[(gid, kind)]
 

@@ -64,7 +64,8 @@ def test_boot_sum_brackets_the_sum():
 
 @pytest.fixture
 def cache(tmp_path):
-    """30 bins of 200 x 220: a dark grain drifting slowly; from bin 10 a bright spot fixed beside its rim (the "exit")."""
+    """30 bins of 200 x 220: a dark grain drifting slowly; from bin 10 a bright spot fixed beside its rim (the
+    "exit")."""
     n, H, W, r = 30, 200, 220, 12.0
     x0, y0 = 110.0, 100.0
     theta = np.radians(35.0)
@@ -81,8 +82,9 @@ def cache(tmp_path):
             img += 60.0 * np.exp(-((xx - gx - rel[0]) ** 2 + (yy - gy - rel[1]) ** 2) / (2 * 1.5 ** 2))
         bins[b] = img
     np.save(tmp_path / "bins.npy", bins)
-    (tmp_path / "meta.json").write_text(json.dumps({"schema": "sparsetrack.cache.v1", "n_bins": n, "frames_per_bin": 300,
-                                                    "ref_start": 0, "ref_bins": 3, "shifts": shifts.tolist()}))
+    meta = {"schema": "sparsetrack.cache.v1", "n_bins": n, "frames_per_bin": 300, "ref_start": 0, "ref_bins": 3,
+            "shifts": shifts.tolist()}
+    (tmp_path / "meta.json").write_text(json.dumps(meta))
     return tmp_path, (x0, y0, r), offsets, rel
 
 
@@ -147,7 +149,20 @@ def test_quick_inputs_equal_the_tip_detectors(cache):
     fast = common.CacheInputs(path)
     ref = object.__new__(Movie3)
     ref.bins, ref.meta, ref.R, ref.rs, ref.nb = fast.bins, fast.meta, fast.R, fast.rs, fast.nb
-    for b, cx, cy in ((3, 110.0, 100.0), (14, 112.0, 99.0), (27, 30.0, 180.0)):   # the last hangs over the frame's corner
+    for b, cx, cy in ((3, 110.0, 100.0), (14, 112.0, 99.0), (27, 30.0, 180.0)):   # the last: over the frame's corner
         a, e = fast.inputs3(b, cx, cy, 48), ref.inputs3(b, cx, cy, 48)
         assert a.shape == e.shape == (5, 96, 96)
         assert float(np.abs(a - e).max()) < 1e-5
+
+
+def test_the_shipped_network_runs_on_a_cache(cache):
+    """models/exit_all.pt loads and answers on any cache (what it answers on this toy movie is not the point)."""
+    pytest.importorskip("torch")
+    if not infer.MODEL.exists():
+        pytest.skip("no shipped network")
+    path, grain, offsets, rel = cache
+    net = common.load_net(infer.MODEL, "cpu")
+    assert list(net.channels) == ["A", "D6", "D12", "D24", "C"]
+    out = infer.predict_exit(path, grain, offsets, range(12, 20), model=net)
+    assert len(out["per_bin"]) == 8 and 0.0 <= out["confidence"] <= 1.0
+    assert np.hypot(*out["exit"]) <= grain[2] + common.SEARCH + 4.0   # the peak is inside; its refinement may step out

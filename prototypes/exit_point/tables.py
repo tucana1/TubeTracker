@@ -13,11 +13,12 @@ the three training movies alone. Three tables:
 (b2) the same traces where the stored reading has a tip, length = exit -> the READING'S tip + c, against the reading's
     own length; the grain is where the reading has it (census + drift). Rows marked "label-free" use nothing of the
     annotator on the test movie; rows "at the annotator's angle" are given the trace's exit direction.
-A hit is |length - traced| <= max(2 px, 10%). c is the median of traced - measured over the training movies' young scored
-traces, per method; for the network it is the constant of the ANNOTATOR'S exits on the training movies (what is left
-between a right exit and the traced length: ~0 to the annotator's apex, the tip offset to the reading's tip), because
-the network's own exits on its training movies are in-sample and would tell the same. Intervals: paired bootstrap over
-grains (95%), ``common.boot_sum``.
+A hit is |length - traced| <= max(2 px, 10%). c is the median of traced - measured over the training movies' young
+scored traces, per method; for the network it is the constant of the ANNOTATOR'S exits on the training movies (what
+is left between a right exit and the traced length: ~0 to the annotator's apex, the tip offset to the reading's tip),
+because the network's own exits on its training movies are in-sample and would tell the same. (b2) is given twice:
+over every stored reading, and over the grains the tip-trajectory reader read alone (tips and constants of one
+reader). Intervals: paired bootstrap over grains (95%), ``common.boot_sum``.
 """
 from __future__ import annotations
 
@@ -32,8 +33,8 @@ from .collect import WINDOWS
 from .common import NAMES, OUT, boot_sum
 
 A_METHODS = ["census", "edge", "edge_cal", "ridge"] + [f"net_w{w}" for w in WINDOWS] + ["net_all", "carried"]
-B2_METHODS = (["oracle", "census_h", "edge_h", "edge_cal_h", "ridge_h", "census_tip", "edge_tip", "edge_cal_tip", "ridge_tip"]
-              + [f"net_w{w}" for w in WINDOWS] + ["net_all", "net_on"])
+B2_METHODS = (["oracle", "census_h", "edge_h", "edge_cal_h", "ridge_h", "census_tip", "edge_tip", "edge_cal_tip",
+               "ridge_tip"] + [f"net_w{w}" for w in WINDOWS] + ["net_all", "net_on"])
 LABEL = {"census": "census circle (annotator's angle)", "edge": "visible edge, as the tracker (annotator's angle)",
          "edge_cal": "visible edge, calibrated (annotator's angle)", "ridge": "rim-profile ridge (annotator's angle)",
          "net_w0": "network, that bin alone", "net_all": "network, pooled over every bin",
@@ -41,7 +42,8 @@ LABEL = {"census": "census circle (annotator's angle)", "edge": "visible edge, a
          "carried": "(the annotator's exit at the grain's nearest other trace, carried with the grain)",
          "oracle": "(the annotator's exit, oracle)", "census_h": "census circle (annotator's angle)",
          "edge_h": "visible edge (annotator's angle)", "edge_cal_h": "visible edge, calibrated (annotator's angle)",
-         "edge_cal_tip": "visible edge, calibrated, along the tip's direction, label-free", "ridge_h": "rim-profile ridge (annotator's angle)",
+         "edge_cal_tip": "visible edge, calibrated, along the tip's direction, label-free",
+         "ridge_h": "rim-profile ridge (annotator's angle)",
          "census_tip": "census circle along the tip's direction, label-free",
          "edge_tip": "visible edge along the tip's direction, label-free",
          "ridge_tip": "rim-profile ridge along the tip's direction, label-free", "reading": "the reading's own length"}
@@ -100,7 +102,8 @@ class Movie:
 
     def along(self, E: np.ndarray, sel: np.ndarray) -> np.ndarray:
         """The reading's route at each trace of ``sel`` measured from exits E (n, 2) to its tip: the arc between the
-        route's points nearest the exit and nearest the tip, plus the two gaps (prototypes/four_movies/exit_oracle.py)."""
+        route's points nearest the exit and nearest the tip, plus the two gaps (as
+        prototypes/four_movies/exit_oracle.py)."""
         out = np.full(self.n, np.nan)
         for i in np.flatnonzero(sel & np.isfinite(E[:, 0])):
             route = np.asarray((self.rows[i].get("trk") or {}).get("route") or [], float).reshape(-1, 2)
@@ -215,8 +218,8 @@ def retest(P=print) -> None:
     """The annotator against themselves: the exits of the blind repeats (the same bin traced twice)."""
     from .common import MOVIES, REPO, TIP_OUT
     P("## (0) the annotator's own repeats: where a trace starts, traced twice at the same bin\n")
-    P("| movie | repeated traces | exit moved: median | 90th pct | within 1 px | within 2 px | radial part: median abs | "
-      "young FULL pairs: length within max(2 px, 10%) |")
+    P("| movie | repeated traces | exit moved: median | 90th pct | within 1 px | within 2 px | radial part: median "
+      "abs | young FULL pairs: length within max(2 px, 10%) |")
     P("|---|---|---|---|---|---|---|---|")
     tot = []
     for name in NAMES:
@@ -242,8 +245,9 @@ def retest(P=print) -> None:
                 P(f"| {label} | 0 | - | - | - | - | - | - |")
                 continue
             d, dr = np.array([r[0] for r in R]), np.array([r[1] for r in R])
-            P(f"| {label} | {len(R)} | {np.median(d):.2f} | {np.percentile(d, 90):.1f} | {100 * np.mean(d <= 1):.0f}% | "
-              f"{100 * np.mean(d <= 2):.0f}% | {np.median(np.abs(dr)):.2f} | {sum(r[3] for r in R)}/{sum(r[2] for r in R)} |")
+            P(f"| {label} | {len(R)} | {np.median(d):.2f} | {np.percentile(d, 90):.1f} | "
+              f"{100 * np.mean(d <= 1):.0f}% | {100 * np.mean(d <= 2):.0f}% | {np.median(np.abs(dr)):.2f} | "
+              f"{sum(r[3] for r in R)}/{sum(r[2] for r in R)} |")
     P("")
 
 
@@ -268,13 +272,15 @@ def main(argv=None):
     for gname, gsel in groups:
         n = {t: int(gsel(f.test).sum()) for t, f in folds.items()}
         P(f"### {gname} ({', '.join(f'{t} {n[t]}' for t in folds)}; pooled {sum(n.values())})\n")
-        P("| method | " + " | ".join(f"{t}: 2D median, radial median abs, within 2 px" for t in folds) + " | pooled 2D: "
-          "median | 90th pct | within 1 px | within 2 px | radial: median abs (median signed) | angle: median abs, deg |")
+        P("| method | " + " | ".join(f"{t}: 2D median, radial median abs, within 2 px" for t in folds)
+          + " | pooled 2D: median | 90th pct | within 1 px | within 2 px | radial: median abs (median signed) | "
+          "angle: median abs, deg |")
         P("|---|" + "---|" * (len(folds) + 6))
         for k in A_METHODS:
             cs = [err_cells(f.test, EA[t][k], gsel(f.test)) for t, f in folds.items()]
             cells = [("-" if not c["n"] else f"{np.median(c['e2']):.2f}, {np.median(np.abs(c['dr'])):.2f}, "
-                      f"{100 * np.mean(c['e2'] <= 2):.0f}%") + (f" ({c['missing']} none)" if c["missing"] else "") for c in cs]
+                      f"{100 * np.mean(c['e2'] <= 2):.0f}%") + (f" ({c['missing']} none)" if c["missing"] else "")
+                     for c in cs]
             c = {"n": sum(x["n"] for x in cs), **{q: np.concatenate([x[q] for x in cs]) for q in ("e2", "dr", "da")}}
             P(f"| {LABEL[k]} | " + " | ".join(cells) + f" | {fmt_err(c)} |")
             if c["n"]:
@@ -282,8 +288,18 @@ def main(argv=None):
                                                      "within2": float(np.mean(c["e2"] <= 2)),
                                                      "radial": float(np.median(np.abs(c["dr"])))}
         P("")
+    P("### per movie in full: all traces, then the young scored ones\n")
+    cols = "n | 2D median | 90th pct | within 1 px | within 2 px | radial: median abs (median signed) | angle, deg"
+    P(f"| held out | method | all: {cols} | young scored: {cols} |")
+    P("|---|---|" + "---|" * 14)
+    for t, f in folds.items():
+        for k in ("census", "edge", "edge_cal", "ridge", "net_w0", f"net_w{args.window}"):
+            ca, cy = (err_cells(f.test, EA[t][k], g(f.test)) for g in (groups[0][1], groups[1][1]))
+            P(f"| {t} | {LABEL[k]} | {ca['n']} | {fmt_err(ca)} | {cy['n']} | {fmt_err(cy)} |")
+    P("")
     P("### how far out: the radial part within 1 px of the annotator's (traces; paired over grains, 95%)\n")
-    P("| method | all traces | vs census circle | vs calibrated edge | young scored | vs census circle | vs calibrated edge |")
+    P("| method | all traces | vs census circle | vs calibrated edge | young scored | vs census circle | "
+      "vs calibrated edge |")
     P("|---|---|---|---|---|---|---|")
     rad_ok = {}
     for gname, gsel in groups[:2]:
@@ -298,14 +314,19 @@ def main(argv=None):
         cells = []
         for gname, gsel in groups[:2]:
             tot = sum(int(gsel(f.test).sum()) for f in folds.values())
-            cells += [f"{int(sum(rad_ok[(gname, k)].values()))}/{tot}", paired(rad_ok[(gname, k)], rad_ok[(gname, 'census')]),
-                      paired(rad_ok[(gname, k)], rad_ok[(gname, 'edge_cal')])]
+            mine = rad_ok[(gname, k)]
+            cells += [f"{int(sum(mine.values()))}/{tot}", paired(mine, rad_ok[(gname, 'census')]),
+                      paired(mine, rad_ok[(gname, 'edge_cal')])]
         P(f"| {LABEL[k]} | " + " | ".join(cells) + " |")
     P("")
     for t, f in folds.items():
         res["fits"][t] = {"edge_line": f.line, "ridge_alpha": f.ridge.alpha, "ridge_cv": f.ridge.cv}
-        P(f"fold {t}: calibrated edge offset = {f.line[0]:+.2f} + {f.line[1]:.2f} x edge; ridge strength {f.ridge.alpha:g} "
-          f"(grouped CV median abs error {f.ridge.cv[f.ridge.alpha]:.2f} px)")
+        P(f"fold {t}: calibrated edge offset = {f.line[0]:+.2f} + {f.line[1]:.2f} x edge; ridge strength "
+          f"{f.ridge.alpha:g} (grouped CV median abs error {f.ridge.cv[f.ridge.alpha]:.2f} px)")
+    every = list(movies.values())
+    line = fit_line(np.concatenate([m.edge for m in every]), np.concatenate([m.rad - m.r for m in every]))
+    res["fits"]["all"] = {"edge_line": line}
+    P(f"all four movies (for use; cannot be judged): calibrated edge offset = {line[0]:+.2f} + {line[1]:.2f} x edge")
     P("")
 
     # ------------------------------------------------------------------ (b1) lengths to the annotator's apex
@@ -319,7 +340,7 @@ def main(argv=None):
         s = sel1(m)
         for k in ["oracle"] + A_METHODS:
             ex = (lambda x, E=None: x.exit) if k == "oracle" else (lambda x, k=k: (Et if x is m else Etr[x.name])[k])
-            exc = (lambda x: x.exit) if k.startswith("net") else ex   # the network's c: the annotator's exits' (docstring)
+            exc = (lambda x: x.exit) if k.startswith("net") else ex   # the network's c: see the docstring
             c = f.constant(sel1, lambda x: np.hypot(*(exc(x) - x.apex).T))
             h = hits(np.nan_to_num(np.hypot(*(ex(m) - m.apex).T) + c, nan=-99.0), m.L) & s
             tab[k][t] = (int(h.sum()), int(s.sum()), c)
@@ -340,42 +361,60 @@ def main(argv=None):
     P("")
 
     # ------------------------------------------------------------------ (b2) lengths to the reading's tip
-    P("## (b2) young scored FULL traces with a tip in the stored reading: length = exit -> the reading's tip + c\n")
     sel2 = lambda m: m.young & m.scored & m.has_tip
-    tab, grains = defaultdict(dict), defaultdict(dict)
-    for t, f in folds.items():
-        m = f.test
-        Et = f.exits_b2(m)
-        Etr = {x.name: f.exits_b2(x) for x in f.train}
-        s = sel2(m)
-        h = hits(m.L_read, m.L) & s
-        tab["reading"][t] = (int(h.sum()), int(s.sum()), 0.0, 0)
-        grains["reading"][t] = by_grain(m, s, h)
-        for k in B2_METHODS:
-            ex = lambda x, k=k: (Et if x is m else Etr[x.name])[k]
-            exc = (lambda x: x.exit) if k.startswith("net") else ex
-            c = f.constant(sel2, lambda x: np.hypot(*(exc(x) - x.tip).T))
-            Lm = np.hypot(*(ex(m) - m.tip).T) + c
-            h = hits(np.nan_to_num(Lm, nan=-99.0), m.L) & s
-            tab[k][t] = (int(h.sum()), int(s.sum()), c, int((s & ~np.isfinite(Lm)).sum()))
-            grains[k][t] = by_grain(m, s, h)
-    P("young scored traces without a tip in the reading (misses for every row, not in the table): "
-      + ", ".join(f"{t} {int((sel1(f.test) & ~f.test.has_tip).sum())} of {int(sel1(f.test).sum())}" for t, f in folds.items()))
+    dang = lambda m, s: np.abs(np.degrees(np.angle(np.exp(1j * (m.theta_tip - m.theta_trk)))))[s]
+
+    def b2(title: str, sel, key: str) -> None:
+        """Table (b2) over the traces ``sel(m)``; the constants come from the same kind of traces of the training
+        movies."""
+        P(f"## {title}\n")
+        tab, grains = defaultdict(dict), defaultdict(dict)
+        for t, f in folds.items():
+            m = f.test
+            Et = f.exits_b2(m)
+            Etr = {x.name: f.exits_b2(x) for x in f.train}
+            s = sel(m)
+            h = hits(m.L_read, m.L) & s
+            tab["reading"][t] = (int(h.sum()), int(s.sum()), 0.0, 0)
+            grains["reading"][t] = by_grain(m, s, h)
+            for k in B2_METHODS:
+                ex = lambda x, k=k: (Et if x is m else Etr[x.name])[k]
+                exc = (lambda x: x.exit) if k.startswith("net") else ex
+                c = f.constant(sel, lambda x: np.hypot(*(exc(x) - x.tip).T))
+                Lm = np.hypot(*(ex(m) - m.tip).T) + c
+                h = hits(np.nan_to_num(Lm, nan=-99.0), m.L) & s
+                tab[k][t] = (int(h.sum()), int(s.sum()), c, int((s & ~np.isfinite(Lm)).sum()))
+                grains[k][t] = by_grain(m, s, h)
+        med = lambda v: f"{np.median(v):.1f}" if len(v) else "-"
+        P("the tip's direction against the annotator's exit direction (both round the reading's grain centre), median "
+          "abs degrees: " + ", ".join(f"{t} {med(dang(f.test, sel(f.test)))}" for t, f in folds.items())
+          + "; the reading's tip from the annotator's apex, median px: "
+          + ", ".join(f"{t} {med(np.hypot(*(f.test.tip - f.test.apex).T)[sel(f.test)])}" for t, f in folds.items())
+          + "\n")
+        P("| method | " + " | ".join(f"{t} (c)" for t in folds) + " | pooled | vs the reading's own length | vs census "
+          "along the tip's direction |")
+        P("|---|" + "---|" * (len(folds) + 3))
+        for k in ["reading"] + B2_METHODS:
+            cells = " | ".join(f"{tab[k][t][0]}/{tab[k][t][1]}" + ("" if k == "reading" else f" ({tab[k][t][2]:+.2f})")
+                               + (f" [{tab[k][t][3]} none]" if tab[k][t][3] else "") for t in folds)
+            tot = f"{sum(tab[k][t][0] for t in folds)}/{sum(tab[k][t][1] for t in folds)}"
+            P(f"| {LABEL[k]} | {cells} | {tot} | {paired(pool(grains[k]), pool(grains['reading']))} | "
+              f"{paired(pool(grains[k]), pool(grains['census_tip']))} |")
+        res[key] = {k: {t: tab[k][t] for t in folds} for k in tab}
+        P("\nper movie against the reading's own length (paired over grains, 95%):")
+        for k in ("oracle", "census_tip", "edge_cal_tip", "ridge_tip", f"net_w{args.window}", "net_w0"):
+            P(f"- {LABEL[k]}: " + "; ".join(f"{t} {tab[k][t][0]} vs {tab['reading'][t][0]} of {tab[k][t][1]} "
+                                            f"({paired(grains[k][t], grains['reading'][t])})" for t in folds))
+        P("")
+
+    P("young scored traces without a tip in the reading (misses for every method, in no table): "
+      + ", ".join(f"{t} {int((sel1(f.test) & ~f.test.has_tip).sum())} of {int(sel1(f.test).sum())}"
+                  for t, f in folds.items()))
     P("readings: " + ", ".join(f"{t}: {movies[t].reading}" for t in folds) + "\n")
-    P("| method | " + " | ".join(f"{t} (c)" for t in folds) + " | pooled | vs the reading's own length | vs census along the tip's direction |")
-    P("|---|" + "---|" * (len(folds) + 3))
-    for k in ["reading"] + B2_METHODS:
-        cells = " | ".join(f"{tab[k][t][0]}/{tab[k][t][1]}" + ("" if k == "reading" else f" ({tab[k][t][2]:+.2f})")
-                           + (f" [{tab[k][t][3]} none]" if tab[k][t][3] else "") for t in folds)
-        tot = f"{sum(tab[k][t][0] for t in folds)}/{sum(tab[k][t][1] for t in folds)}"
-        P(f"| {LABEL[k]} | {cells} | {tot} | {paired(pool(grains[k]), pool(grains['reading']))} | "
-          f"{paired(pool(grains[k]), pool(grains['census_tip']))} |")
-    res["b2"] = {k: {t: tab[k][t] for t in folds} for k in tab}
-    P("\nper movie, the headline rows against the reading's own length (paired over grains, 95%):")
-    for k in ("oracle", "census_tip", "edge_cal_tip", "ridge_tip", f"net_w{args.window}", "net_w0"):
-        P(f"- {LABEL[k]}: " + "; ".join(f"{t} {tab[k][t][0]} vs {tab['reading'][t][0]} of {tab[k][t][1]} "
-                                        f"({paired(grains[k][t], grains['reading'][t])})" for t in folds))
-    P("")
+    b2("(b2) young scored FULL traces with a tip in the stored reading: length = exit -> the reading's tip + c", sel2,
+       "b2")
+    b2("(b2, tip-trajectory reader only) the same, only traces of grains the tip-trajectory reader read (flag "
+       "reader:tiptraj), the constants from such traces too", lambda m: sel2(m) & m.tiptraj, "b2_tiptraj")
 
     # ------------------------------------------------------------------ older tubes
     P("## older tubes (>= 15 px), scored FULL traces with a route in the stored reading: the reading's own route "
@@ -400,10 +439,36 @@ def main(argv=None):
     P("| method | " + " | ".join(f"{t} (c)" for t in folds) + " | pooled | vs the reading's own length |")
     P("|---|" + "---|" * (len(folds) + 2))
     for k in tab:
-        cells = " | ".join(f"{tab[k][t][0]}/{tab[k][t][1]}" + ("" if k == "reading" else f" ({tab[k][t][2]:+.2f})") for t in folds)
+        cells = " | ".join(f"{tab[k][t][0]}/{tab[k][t][1]}" + ("" if k == "reading" else f" ({tab[k][t][2]:+.2f})")
+                           for t in folds)
         tot = f"{sum(tab[k][t][0] for t in folds)}/{sum(tab[k][t][1] for t in folds)}"
         P(f"| {LABEL[k]} | {cells} | {tot} | {paired(pool(grains[k]), pool(grains['reading']))} |")
     res["older"] = {k: {t: tab[k][t] for t in folds} for k in tab}
+    P("")
+
+    # ------------------------------------------------------------------ the network's confidence
+    key = f"w{args.window}"
+    P(f"## the network's confidence (the pooled map's value at its exit, +/- {args.window} bins), held out\n")
+    P("| confidence | traces (all) | 2D error median | within 2 px | young scored traces | length to the annotator's "
+      "apex in tolerance |")
+    P("|---|---|---|---|---|---|")
+    conf, e2, yng, hit1 = [], [], [], []
+    for t, f in folds.items():
+        m = f.test
+        nt = m.net(f.model)[key]
+        c0 = f.constant(sel1, lambda x: np.hypot(*(x.exit - x.apex).T))
+        conf.append(nt[:, 2])
+        e2.append(np.hypot(*(nt[:, :2] - m.exit).T))
+        yng.append(sel1(m))
+        hit1.append(hits(np.nan_to_num(np.hypot(*(nt[:, :2] - m.apex).T) + c0, nan=-99.0), m.L))
+    conf, e2, yng, hit1 = (np.concatenate(v) for v in (conf, e2, yng, hit1))
+    for lo, hi in ((0.0, 0.05), (0.05, 0.15), (0.15, 0.3), (0.3, 0.5), (0.5, 1.01)):
+        s = (conf >= lo) & (conf < hi)
+        if s.any():
+            P(f"| {lo:g} to {min(hi, 1):g} | {int(s.sum())} | {np.median(e2[s]):.2f} | "
+              f"{100 * np.mean(e2[s] <= 2):.0f}% | "
+              f"{int((s & yng).sum())} | {int((s & yng & hit1).sum())}/{int((s & yng).sum())} |")
+    P(f"| no map (bin outside the maps) | {int(np.isnan(conf).sum())} | | | {int((np.isnan(conf) & yng).sum())} | |")
     (OUT / f"{args.out}_{args.prefix.strip('_')}.json").write_text(json.dumps(res, default=float))
 
 
