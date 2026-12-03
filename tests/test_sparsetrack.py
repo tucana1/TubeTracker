@@ -719,3 +719,20 @@ def test_growth_agreement_compares_rates_through_the_traced_times():
     assert G["rate_within"] == 6  # 10% slow: within max(0.1 px/bin, 20%)
     assert abs(G["last_length_model_median"] / G["last_length_human_median"] - 0.9) < 1e-6
     assert growth_agreement(labels, model(0.6), sorted(labels["labels"]))["rate_within"] == 0  # 40% slow
+
+
+def test_a_refused_phase_track_falls_back_to_the_followed_track():
+    """drift_fallback: an implausible phase track (a jump) is replaced by the grain's followed track when there is
+    one (0.10.0), by no drift at all with "zero" or when the grain was not followed."""
+    from sparsetrack.analyze import Params, checked_drift, follows_instead
+    jumpy = np.zeros((30, 2))
+    jumpy[15:] = [25.0, 0.0]                      # 25 px in one bin: not a grain's own move
+    smooth = np.stack([np.linspace(0, 12, 30), np.zeros(30)], 1)
+    followed = np.stack([np.linspace(0, 20, 30), np.zeros(30)], 1)
+    assert follows_instead(jumpy, followed, Params()) is True
+    assert follows_instead(smooth, followed, Params()) is False          # a plausible phase track is kept
+    assert follows_instead(jumpy, None, Params()) is False               # not followed: nothing to fall back to
+    assert follows_instead(jumpy, followed, Params(drift_fallback="zero")) is False
+    assert follows_instead(jumpy, followed, Params(drift_check=False)) is False
+    ls, flag = checked_drift(jumpy, Params())
+    assert flag == "drift_rejected" and not ls.any()

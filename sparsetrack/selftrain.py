@@ -865,7 +865,7 @@ def selftrain(cache_dir: str | Path, out: str | Path, predictions: str | Path | 
     if predictions is None:
         from .analyze import Params, analyze
         log(f"reading {len(census)} census grains with {start.name} (SparseTrack's defaults, no tip-trajectory reader)")
-        pred = analyze(cache_dir, work / "readings", params=Params(model=str(start), tiptraj="off"), log=log)
+        pred = analyze(cache_dir, work / "readings", params=Params(model=str(start), tiptraj="off", drift_fallback="zero"), log=log)
         pred_path = work / "readings" / "predictions.json"
     else:
         pred_path = Path(predictions)

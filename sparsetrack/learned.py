@@ -337,7 +337,8 @@ def flood(arr: np.ndarray, rg: np.ndarray, ang: np.ndarray, blocked: np.ndarray,
 def read_grain(renderer: Renderer, prob: Renderer, meta: dict, grain: dict, others: list[dict], p,
                _drift: np.ndarray | None = None) -> dict:
     """One grain read by the flood, as a result dict of the same shape as ``analyze_grain``'s."""
-    from .analyze import checked_drift, followed_drift, hold_nan, local_shifts, read_lost, reads_in_grain_frame
+    from .analyze import (checked_drift, followed_drift, follows_instead, hold_nan, local_shifts, read_lost,
+                          reads_in_grain_frame)
     fpb, rs = int(meta["frames_per_bin"]), int(meta.get("ref_start", 0))
     n_bins = int(meta["n_bins"]) - rs
     gx, gy, gr = grain["x"], grain["y"], grain["r"]
@@ -351,6 +352,13 @@ def read_grain(renderer: Renderer, prob: Renderer, meta: dict, grain: dict, othe
                 renderer, prob, m, grain, others, p, _drift=d))
         _drift = hold_nan(fd["drift"])
     followed = reads_in_grain_frame(_drift, gr, p)
+    if not followed:
+        crops = np.stack([renderer.crop(b, gx, gy, half) for b in range(rs, rs + n_bins)])
+        ls = local_shifts(np.nan_to_num(crops, nan=float(np.nanmedian(crops))), centre, gr, p.reg_pad, p.ref_bins)
+        if follows_instead(ls, _drift, p):  # an implausible phase track: the grain's followed track instead
+            followed = True
+            flags.append("drift_followed")
+            del crops
     if followed:
         # a grain that has moved far is cropped at its whole-pixel place, the rest of its drift registered by warping
         # (nearer, the whole drift is warped, as the phase track's is)
@@ -362,8 +370,6 @@ def read_grain(renderer: Renderer, prob: Renderer, meta: dict, grain: dict, othe
                                                                                          rs + n_bins - 1)], axis=0))
     else:
         off_abs = None
-        crops = np.stack([renderer.crop(b, gx, gy, half) for b in range(rs, rs + n_bins)])
-        ls = local_shifts(np.nan_to_num(crops, nan=float(np.nanmedian(crops))), centre, gr, p.reg_pad, p.ref_bins)
         ls, drift_flag = checked_drift(ls, p)
         flags += [drift_flag] if drift_flag else []
         late = np.nan_to_num(crops[-4:-1].mean(axis=0), nan=0.0)

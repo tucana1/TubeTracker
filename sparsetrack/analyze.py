@@ -45,6 +45,11 @@ class Params:
     half: int = 150              # crop half-size around each grain (px)
     reg_pad: float = 12.0        # local registration window = grain radius + pad
     drift_check: bool = True     # an implausible grain track (plausible_drift) falls back to the field registration
+    # ...or, with the grain followed (grain_track "follow"/"auto"), to that track of the grain's own look: "follow"
+    # (0.10.0; flag drift_followed). "zero" is 0.9's fallback (flag drift_rejected). On the wild type 24 of 63 grains
+    # had their phase track refused though they had moved 12-24 px; the followed track put all of them where the
+    # annotator's view had them (prototypes/four_movies/grain_place.py)
+    drift_fallback: str = "follow"
     ref_bins: int = 3            # leading bins averaged as the "before" image
     late_bins: int = 3           # trailing full bins averaged as the "after" image
     map_sigma: float = 1.0
@@ -332,6 +337,12 @@ def checked_drift(ls: np.ndarray, p: "Params") -> tuple[np.ndarray, str | None]:
     if not p.drift_check or plausible_drift(ls):
         return ls, None
     return np.zeros_like(ls), "drift_rejected"
+
+
+def follows_instead(ls: np.ndarray, followed: np.ndarray | None, p: "Params") -> bool:
+    """Whether a grain whose phase track ``ls`` is implausible is read by its followed track instead of at its
+    census place (``p.drift_fallback == "follow"``, and the grain was followed)."""
+    return bool(p.drift_check and p.drift_fallback == "follow" and followed is not None and not plausible_drift(ls))
 
 
 _FOLLOWED: dict = {}  # followed_drift's results in this process (both readers and the probe read the same grains)
@@ -1293,7 +1304,11 @@ def analyze_grain(renderer: Renderer, meta: dict, grain: dict, others: list[dict
                 renderer, m, here, others, p, _settled=True, route=route, _drift=d))
         _drift = hold_nan(fd["drift"])  # "read" on: at its last place
     followed = reads_in_grain_frame(_drift, gr, p)
-    if followed:
+    refused = False
+    if not followed:
+        ls = local_shifts(crops, centre, gr, p.reg_pad, p.ref_bins)
+        refused = follows_instead(ls, _drift, p)  # an implausible phase track: the grain's followed track instead
+    if followed or refused:
         # a grain that has moved far is cropped at its whole-pixel place and registered by the rest of its drift;
         # nearer, its crop is warped by the whole drift, as the phase track's is (same readings where they agree)
         off = np.round(_drift) if np.abs(_drift).max() > p.track_recentre_px else np.zeros_like(_drift)
@@ -1301,9 +1316,8 @@ def analyze_grain(renderer: Renderer, meta: dict, grain: dict, others: list[dict
             off_abs = np.zeros((int(meta["n_bins"]), 2))
             off_abs[rs:rs + n_bins] = off
             crops = np.stack([renderer.crop(b, gx, gy, half, offsets=off_abs) for b in range(rs, rs + n_bins)])
-        ls, resid, drift_flag = _drift, _drift - off, None
+        ls, resid, drift_flag = _drift, _drift - off, ("drift_followed" if refused else None)
     else:
-        ls = local_shifts(crops, centre, gr, p.reg_pad, p.ref_bins)
         ls, drift_flag = checked_drift(ls, p)  # a track that locked onto a neighbour or the grain's own tube is not used
         resid = ls
     reg = np.stack([cv2.warpAffine(c, np.float32([[1, 0, -dx], [0, 1, -dy]]), (2 * half, 2 * half),
