@@ -1,8 +1,9 @@
 """The held-out tables of the exit-point study (README.md), from collect.py's records.
 
-    python -m prototypes.exit_point.tables [--prefix exit_] [--md] [--window 12]
+    python -m prototypes.exit_point.tables [--prefix exit_] [--window 12] [--out tables] > tables_exit.md
 
-Leave one movie out: movie T is judged with the network that never saw it (``<prefix><the other three>``); every fitted
+The tables are printed as Markdown; ``<out>_<prefix>.json`` under runs/research/exit_point/ holds the counts. Leave one
+movie out: movie T is judged with the network that never saw it (``<prefix><the other three>``); every fitted
 number of a fold - the length constants, the calibrated edge's line, the rim-profile ridge and its strength - comes from
 the three training movies alone. Three tables:
 
