@@ -42,8 +42,34 @@ def ray_evidence(P: np.ndarray, k: int = K, ray: float = RAY) -> tuple[np.ndarra
     return out, th
 
 
+class PointRays:
+    """``ray_evidence`` evaluated only where a walk asks for it (the same values: the map's mean along the ray, zeros
+    beyond the crop), for short walks in a window that changes every bin. ``trace(..., ev=PointRays(P).ev)``."""
+
+    def __init__(self, P: np.ndarray, k: int = K, ray: float = RAY):
+        self.pad = int(math.ceil(ray)) + 2
+        self.P = np.pad(np.asarray(P, np.float32), self.pad)
+        self.th = np.arange(k) * 2 * math.pi / k
+        s = np.arange(1.0, ray + 0.01, 0.5)
+        self.dx, self.dy = s[None, :] * np.cos(self.th)[:, None], s[None, :] * np.sin(self.th)[:, None]
+
+    @property
+    def ev(self):
+        return self, self.th
+
+    def __getitem__(self, key):
+        c, i, j = key
+        x, y = j + self.pad + self.dx[c], i + self.pad + self.dy[c]
+        x0, y0 = np.floor(x).astype(np.intp), np.floor(y).astype(np.intp)
+        fx, fy = x - x0, y - y0
+        P = self.P
+        v = (P[y0, x0] * (1 - fx) * (1 - fy) + P[y0, x0 + 1] * fx * (1 - fy) + P[y0 + 1, x0] * (1 - fx) * fy
+             + P[y0 + 1, x0 + 1] * fx * fy)
+        return v.mean(axis=-1)
+
+
 def trace(P: np.ndarray, start, heading: float, max_len: float = 900.0, ev=None, blocked=None, over=None,
-          over_gap: float = 0.0) -> np.ndarray:
+          over_gap: float = 0.0, gap_max: float = GAP) -> np.ndarray:
     """The streamline from ``start`` (x, y in the crop's pixel-centre coordinates) with ``heading`` (radians).
     ``over``: a mask (grains) the walk may cross straight on for up to ``over_gap`` px where the map has nothing
     (the tube map does not mark tubes over grains)."""
@@ -70,7 +96,7 @@ def trace(P: np.ndarray, start, heading: float, max_len: float = 900.0, ev=None,
             # nothing ahead: across a gap straight on (the map loses tubes under others and at focus changes)?
             ahead = pos + (gap + 4.0) * np.array([math.cos(heading), math.sin(heading)])
             aj, ai = int(round(ahead[0] - 0.5)), int(round(ahead[1] - 0.5))
-            if gap < GAP and 0 <= ai < h and 0 <= aj < w and R[kc, ai, aj] >= STOP:
+            if gap < gap_max and 0 <= ai < h and 0 <= aj < w and R[kc, ai, aj] >= STOP:
                 gap += 1.0
             elif over is not None and gap < over_gap and (over[i, j] or gap > 0 and crossing):
                 gap += 1.0   # over a grain: straight on until the map starts again, or over_gap

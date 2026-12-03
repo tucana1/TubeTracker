@@ -1,14 +1,14 @@
 """A tube followed as a whole through time (a stretching open contour on the tube maps, grown only at its tip).
 
 The body at one bin is a polyline from the grain to the tip. To the next bin it (1) moves with the grain (the
-followed drift), (2) is fitted again to that bin's tube map inside a corridor of ``CORRIDOR`` px either side (each
+followed drift), (2) is fitted again to that bin's tube map inside a corridor of ``corridor`` px either side (each
 vertex to the middle of the band it is on, as ``learned.centre_route`` centres a route; smoothed along the body):
 sway, bending and a tube pushed a few px are followed, and a web of other tubes is not searched; (3) is changed only
 at its tip: the band is traced on ahead of the tip (``streamline.trace``, straight through crossings) for as far as
 the tube can have grown since it last moved (``VMAX`` px a bin), and the tip goes to the detected tip farthest along
-that trace (``Graph`` nodes within ``ON_TRACE`` px of it), else to the trace's end if the band itself ends within
-reach; else it holds. Where the band at the tip has gone (the last ``BACK`` px of the body off the map), the tip
-retreats to the body's last point on the map.
+that trace (``Graph`` nodes within ``on_trace`` px of it), else to the trace's end if the band itself ends within
+reach; else it holds. Where the band at the tip has gone (the last ``back`` px of the body off the map), the tip
+retreats to the body's last point on the map. The options are ``CFG``; ``sweep.py`` scores settings of them.
 
     python -m prototypes.tipgraph.snake MOVIE PREDICTIONS   (handover from a stored reading at >= HAND px)"""
 from __future__ import annotations
@@ -31,19 +31,36 @@ from .nodes import MOVIES, PROB, REPO
 
 HAND = 15.0
 STEP = 2.0          # px between body vertices
-CORRIDOR = 6.0      # the fit's reach either side of the body (px)
 MIN_P, MAX_W = 0.35, 14.0
 SMOOTH = 4          # vertices either side the fitted shifts are median-filtered over
-VMAX = 4.5          # px a bin a tip may advance (the movie's own cap is passed in)
-REACH0, REACH_MAX = 5.0, 70.0
-ON_TRACE = 3.5      # a detected tip belongs to the band ahead if this near its trace
-DET_MIN = 0.08      # a detected tip counts from this (and from DET_REL x the movie's detector scale)
-DET_REL = 0.2
-SPEED_BINS = 12     # the tube's own recent speed: its advance over this many bins...
-SPEED_K, SPEED_0 = 2.0, 1.5   # ...a tip may advance SPEED_K x that + SPEED_0 px a bin (at most the movie's cap)
-OVER_GAP = 40.0     # px a held tip's trace may cross a grain
-BACK = 6.0
+VMAX = 4.5          # px a bin a tip may advance when the movie's own cap is not given
+SPEED_BINS = 12     # the tube's own recent speed: its advance over this many bins
 HALF = 72           # half-size of the window the band ahead is traced in
+# the follower's options (``follow(cfg=...)`` overrides)
+CFG = dict(
+    corridor=6.0,       # the fit's reach either side of the body (px)
+    reach0=5.0, reach_max=70.0,
+    speed="cap",        # how far a tip may advance a bin: "cap" the movie's cap; "own" speed_k x its recent speed + speed_0
+    speed_k=2.0, speed_0=1.5,   # ("own": never below half the cap)
+    on_trace=3.5,       # a detected tip belongs to the band ahead if this near its trace
+    det_min=0.08, det_rel=0.0,  # a detected tip counts from det_min and from det_rel x the movie's detector scale
+    end=True,           # the tip goes to the band's end when it ends within reach and no tip is detected
+    back=6.0,           # the tip's band gone over this many px: back to the body's last point on the map (0: never)
+    over_gap=40.0,      # px a tip held for over_hold bins may cross a grain (0: never)
+    over_hold=3,
+    arc_step=2.0,       # the body's length is that of its points every arc_step px (2: every vertex; the fit's
+                        # sideways jitter of +-0.5 px at 2 px lengthens a body by a tenth)
+    gap_hold=10 ** 6,   # a tip held longer than this many bins does not cross a gap in the map (a passer-by ahead)
+    stored=False,       # the stored reading's tube carries the body on where it continues it (``Tube(stored=)``)
+    stored_min=3.0, stored_px=4.0, stored_share=0.9, stored_turn=60.0,
+)
+
+
+def measure(body: np.ndarray, step: float) -> float:
+    """The body's length: the polyline through its points every ``step`` px of arc."""
+    if step <= STEP or len(body) < 3:
+        return float(routes.arc(body)[-1])
+    return float(routes.arc(routes.resample(body, step)[0])[-1])
 
 
 class Maps:
@@ -64,13 +81,13 @@ class Maps:
         return cv2.remap(P, q[..., 0], q[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0).ravel()
 
 
-def refit(maps: Maps, b: int, body: np.ndarray, rim: float, centre: np.ndarray) -> tuple[np.ndarray, float]:
+def refit(maps: Maps, b: int, body: np.ndarray, rim: float, centre: np.ndarray, corridor: float = 6.0) -> tuple[np.ndarray, float]:
     """``body`` fitted to bin b's map inside the corridor; and the share of it (beyond the rim) found on a band."""
     pts, _ = routes.resample(body, STEP)
     if len(pts) < 4:
         return pts, 1.0
     nrm = routes.normals(pts)
-    offs = np.arange(-CORRIDOR, CORRIDOR + 1e-6, 0.5)
+    offs = np.arange(-corridor, corridor + 1e-6, 0.5)
     q = pts[:, None, :] + offs[None, :, None] * nrm[:, None, :]
     prof = maps.at(b, q.reshape(-1, 2)).reshape(len(pts), len(offs))
     c = learned._band_centres(prof, offs, MIN_P, MAX_W)
@@ -96,32 +113,80 @@ def tip_window(P: np.ndarray, tip: np.ndarray, half: int = HALF):
     return win, np.array([x0, y0], float)
 
 
-def follow(G: Graph, maps: Maps, body0: np.ndarray, b0: int, drift: np.ndarray, grain: dict, vmax: float = VMAX,
-           last_bin: int | None = None, speed0: float | None = None, image=None) -> dict:
-    """The tube with body ``body0`` (field coordinates, grain end first) at bin ``b0``, followed to ``last_bin``.
-    Returns per bin from b0: "arc" (the body's length), "tip", "found" (the fit's share), "moved" (how the tip
-    changed: det, end, hold, back), and "bodies" (every 10th bin and the last)."""
-    last_bin = G.nb - 1 if last_bin is None else last_bin
-    centre0 = np.array([grain["x"], grain["y"]], float)
-    body = routes.resample(np.asarray(body0, float), STEP)[0]
-    out = {"bins": [], "arc": [], "tip": [], "found": [], "moved": [], "bodies": {}}
-    hold = 0
-    arcs = [float(routes.arc(body)[-1])]
-    v0 = float(speed0) if speed0 is not None else 0.6 * vmax
-    det_min = max(DET_MIN, DET_REL * G.scale)
-    for b in range(b0, last_bin + 1):
-        how = "start"
-        if b > b0:
-            body = body + (drift[b] - drift[b - 1])
-            centre = centre0 + drift[b]
-            body, found = refit(maps, b, body, float(grain["r"]), centre)
+class Frames:
+    """The registered frame of a bin, the last one kept (many tubes ask for the same bin)."""
+
+    def __init__(self, rend: Renderer):
+        self.rend, self._b, self._img = rend, None, None
+
+    def __call__(self, b: int) -> np.ndarray:
+        if b != self._b:
+            self._b, self._img = b, registered(self.rend, b)
+        return self._img
+
+
+class Tube:
+    """One tube being followed: ``step(b)`` once per bin from ``b0``; ``out`` holds per bin "arc" (the body's length),
+    "tip", "found" (the share of the body the fit found on a band), "moved" (how the tip changed: start, det, end,
+    hold, back) and "bodies" (every 10th bin and the last, or all)."""
+
+    def __init__(self, body0, b0: int, drift: np.ndarray, grain: dict, vmax: float = VMAX, speed0: float | None = None,
+                 cfg: dict | None = None, keep_bodies: bool = False, stored=None, L0: float = 0.0):
+        """``stored``: bin -> (the stored reading's drawn tube, its length), ``L0`` its length at ``b0`` (for the
+        "stored" option: the follower's length is L0 + what its body has gained since b0)."""
+        self.c = {**CFG, **(cfg or {})}
+        self.stored, self.L0 = stored, float(L0)
+        self.b0, self.drift, self.grain, self.vmax, self.keep_bodies = int(b0), drift, grain, float(vmax), keep_bodies
+        self.centre0 = np.array([grain["x"], grain["y"]], float)
+        self.body = routes.resample(np.asarray(body0, float), STEP)[0]
+        self.hold = 0
+        self.arcs = [measure(self.body, self.c["arc_step"])]
+        self.v0 = float(speed0) if speed0 is not None else 0.6 * self.vmax
+        self.out = {"bins": [], "arc": [], "tip": [], "found": [], "moved": [], "bodies": {}}
+
+    def carried_on(self, b: int, body: np.ndarray, hold: int):
+        """The stored reading's tube beyond this body's tip, if it reads a longer tube that continues this body: the
+        body lies along it, it goes on from the tip without a kink, no farther than the tube can have grown."""
+        c = self.c
+        R, Ls = self.stored.get(b, (None, 0.0))
+        if R is None or len(R) < 3 or len(body) < 4:
+            return None
+        Lf = self.L0 + measure(body, c["arc_step"]) - self.arcs[0]
+        if Ls <= Lf + c["stored_min"]:
+            return None
+        R = routes.resample(R, 1.0)[0]
+        far = np.hypot(*(body - (self.centre0 + self.drift[b])).T) > float(self.grain["r"]) + 4.0  # (the starts differ)
+        pts = body[far] if far.sum() >= 3 else body
+        if np.mean(routes.dist_to(pts, R) <= c["stored_px"]) < c["stored_share"]:
+            return None
+        d = np.hypot(*(R - body[-1]).T)
+        k = int(np.argmin(d))
+        if d[k] > c["stored_px"] or k >= len(R) - 2:
+            return None
+        ext = R[k:]
+        if routes.arc(ext)[-1] > c["reach0"] + self.vmax * (1 + hold):
+            return None
+        a = body[-1] - body[max(0, len(body) - 5)]
+        e = ext[min(len(ext) - 1, 10)] - ext[0]
+        cos = float(a @ e) / max(float(np.hypot(*a) * np.hypot(*e)), 1e-9)
+        if cos < math.cos(math.radians(c["stored_turn"])):
+            return None
+        return np.vstack([body[-1], ext[1:]])
+
+    def step(self, b: int, G: Graph, maps: Maps, image=None, last: bool = False) -> None:
+        c, vmax, body, arcs = self.c, self.vmax, self.body, self.arcs
+        how, found = "start", 1.0
+        if b > self.b0:
+            body = body + (self.drift[b] - self.drift[b - 1])
+            centre = self.centre0 + self.drift[b]
+            body, found = refit(maps, b, body, float(self.grain["r"]), centre, c["corridor"])
             P = maps.P(b)
             # the tip's band gone: back to the body's last point on the map
             on = maps.at(b, body) >= 0.3
             how = "hold"
-            if len(body) > 4 and not on[-int(BACK / STEP):].any() and on.any():
+            if c["back"] > 0 and len(body) > 4 and not on[-int(c["back"] / STEP):].any() and on.any():
                 k = int(np.flatnonzero(on)[-1])
-                if routes.arc(body)[-1] - routes.arc(body)[k] <= 4 * vmax + BACK:  # a little: the map flickers; a lot: keep
+                if routes.arc(body)[-1] - routes.arc(body)[k] <= 4 * vmax + c["back"]:  # a little: the map flickers; a lot: keep
                     body, how = body[:k + 1], "back"
             inside = 2 <= body[-1][0] < P.shape[1] - 2 and 2 <= body[-1][1] < P.shape[0] - 2
             if len(body) >= 3 and inside:  # (a tube at the frame's edge is known only up to it: it holds)
@@ -129,51 +194,79 @@ def follow(G: Graph, maps: Maps, body0: np.ndarray, b0: int, drift: np.ndarray, 
                 d = tip - body[max(0, len(body) - 5)]
                 heading = math.atan2(d[1], d[0])
                 k0 = max(0, len(arcs) - 1 - SPEED_BINS)
-                recent = (arcs[-1] - arcs[k0]) / max(len(arcs) - 1 - k0, 1) if len(arcs) > 3 else v0
-                step = min(vmax, SPEED_K * max(recent, 0.5 * v0) + SPEED_0)   # px a bin this tube may advance now
-                reach = min(REACH0 + step * (1 + hold), REACH_MAX)
+                recent = (arcs[-1] - arcs[k0]) / max(len(arcs) - 1 - k0, 1) if len(arcs) > 3 else self.v0
+                step = vmax if c["speed"] == "cap" else min(vmax, max(c["speed_k"] * recent + c["speed_0"], 0.5 * vmax))
+                reach = min(c["reach0"] + step * (1 + self.hold), c["reach_max"])
+                h0 = self.hold
                 win, org = tip_window(P, tip)
                 over = None
-                if hold >= 3 and image is not None:  # a held tip: the band may go on beyond a grain it passed over
+                if c["over_gap"] > 0 and self.hold >= c["over_hold"] and image is not None:  # the band may go on beyond a grain
                     from . import tracer
                     over = tracer.grain_mask(tip_window(image(b), tip)[0])
                 ahead = streamline.trace(win, tip - org, heading, max_len=reach + streamline.RAY, over=over,
-                                         over_gap=OVER_GAP)
+                                         over_gap=c["over_gap"], ev=streamline.PointRays(win).ev,
+                                         gap_max=streamline.GAP if self.hold <= c["gap_hold"] else 0.0)
                 ahead = streamline.end_extension(win, ahead) + org
                 s_ahead = routes.arc(ahead)
                 new = None
                 sl = G.nodes_at(b)
+                det_min = max(c["det_min"], c["det_rel"] * G.scale)
                 if sl.stop > sl.start and len(ahead) >= 2:
                     near = np.flatnonzero((np.abs(G.xy[sl] - tip).max(axis=1) <= reach + 6) & (G.v[sl] >= det_min))
                     if len(near):
                         dd = routes.dist_to(G.xy[sl][near], ahead)
-                        # arc position of each near node along the trace ahead
-                        k_on = near[dd <= ON_TRACE]
-                        if len(k_on):
+                        k_on = near[dd <= c["on_trace"]]
+                        if len(k_on):  # where along the trace ahead each of those detected tips is
                             pos = np.array([s_ahead[int(np.argmin(np.hypot(*(ahead - G.xy[sl][k]).T)))] for k in k_on])
                             ok = (pos >= 1.0) & (pos <= reach)
                             if ok.any():
                                 j = int(np.argmax(np.where(ok, pos + 4.0 * G.v[sl][k_on], -1.0)))
                                 new, how = float(pos[j]) + 1.5, "det"   # the peak sits ~1.5 px behind the apex
-                if new is None and len(ahead) >= 2 and 1.0 <= s_ahead[-1] <= reach and s_ahead[-1] > 2.0:
+                if new is None and c["end"] and len(ahead) >= 2 and 1.0 <= s_ahead[-1] <= reach and s_ahead[-1] > 2.0:
                     new, how = float(s_ahead[-1]), "end"                # the band itself ends within reach
                 if new is not None:
                     ext = routes.cut(ahead, min(new, s_ahead[-1]), 0.0)
                     body = routes.resample(np.vstack([body, ext[1:]]), STEP)[0]
-                    hold = 0
+                    self.hold = 0
                 else:
-                    hold += 1
-        else:
-            found = 1.0
-        arcs.append(float(routes.arc(body)[-1]))
-        out["bins"].append(b)
-        out["arc"].append(float(routes.arc(body)[-1]))
-        out["tip"].append(body[-1].copy())
-        out["found"].append(found)
-        out["moved"].append(how)
-        if (b - b0) % 10 == 0 or b == last_bin:
-            out["bodies"][b] = body.copy()
-    return out
+                    self.hold += 1
+                if c["stored"] and self.stored is not None:
+                    ext = self.carried_on(b, body, h0)
+                    if ext is not None:
+                        body = routes.resample(np.vstack([body, ext[1:]]), STEP)[0]
+                        self.hold, how = 0, "stored"
+        self.body = body
+        arcs.append(measure(body, c["arc_step"]))
+        o = self.out
+        o["bins"].append(b), o["arc"].append(arcs[-1]), o["tip"].append(body[-1].copy())
+        o["found"].append(found), o["moved"].append(how)
+        if self.keep_bodies or (b - self.b0) % 10 == 0 or last:
+            o["bodies"][b] = body.copy()
+
+
+def follow(G: Graph, maps: Maps, body0: np.ndarray, b0: int, drift: np.ndarray, grain: dict, vmax: float = VMAX,
+           last_bin: int | None = None, speed0: float | None = None, image=None, cfg: dict | None = None,
+           keep_bodies: bool = False) -> dict:
+    """The tube with body ``body0`` (field coordinates, grain end first) at bin ``b0``, followed to ``last_bin``."""
+    last_bin = G.nb - 1 if last_bin is None else last_bin
+    t = Tube(body0, b0, drift, grain, vmax, speed0, cfg, keep_bodies)
+    for b in range(b0, last_bin + 1):
+        t.step(b, G, maps, image, last=b == last_bin)
+    return t.out
+
+
+def follow_many(G: Graph, maps: Maps, tubes: list[Tube], image=None, last_bin: int | None = None, progress=None) -> list[dict]:
+    """Many tubes (grains x settings) followed together bin by bin: each bin's map and frame are read once."""
+    last_bin = G.nb - 1 if last_bin is None else last_bin
+    if not tubes:
+        return []
+    for b in range(min(t.b0 for t in tubes), last_bin + 1):
+        for t in tubes:
+            if t.b0 <= b:
+                t.step(b, G, maps, image, last=b == last_bin)
+        if progress is not None:
+            progress(b)
+    return [t.out for t in tubes]
 
 
 def main(movie: str, pred_path: str, verbose: bool = True):
@@ -214,7 +307,7 @@ def main(movie: str, pred_path: str, verbose: bool = True):
                 k = max(int(i) - SPEED_BINS, int(np.flatnonzero(L > 0)[0]))
                 speed0 = float(L[i] - L[k]) / max(int(i) - k, 1)
                 track, i0 = follow(G, maps, np.asarray(t, float), b, drift, g, vmax=vmax, speed0=speed0,
-                                   image=lambda bb: registered(rend, bb)), int(i)
+                                   image=Frames(rend)), int(i)
         for b, t in (lab["labels"][gid].get("traces") or {}).items():
             if t["state"] != "full":
                 continue

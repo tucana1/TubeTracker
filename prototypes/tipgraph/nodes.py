@@ -28,6 +28,23 @@ MOVIES = {"ld": ("runs/sparsetrack/ld", "runs/research/tip_detector/det3/tip3_m2
                  "benchmark/labels/heldout_WT-HZ-10-7-26_v1.json")}
 DET_MIN = 0.05
 PROB = "prob_tubes_bn_real_ld_m2"
+TD = "runs/research/tip_detector"
+# what a reading named <movie>_<stack> was made with: (tube maps inside the movie's cache, tip-detector maps);
+# "" = the shipped maps and the version 3 folds; "v10" = every network trained without the movie it reads
+STACKS = {"": {m: (PROB, v[1]) for m, v in MOVIES.items()},
+          "v10": {"wt": ("prob_tubes_bn_real_ld_m2_m1", MOVIES["wt"][1]),
+                  "m1": ("prob_tn4_ldm2wt", f"{TD}/det4/tip4_ldm2wt/m1"),
+                  "m2": ("prob_tn4_ldm1wt", f"{TD}/det4/tip4_ldm1wt/m2"),
+                  "ld": ("prob_tn4_m2m1wt", f"{TD}/det4/tip4_m2m1wt/ld")}}
+
+
+def stack_of(movie: str, stack: str = "") -> tuple[str, str, str]:
+    """(tube map cache, tip-detector maps, the nodes file's tag) of ``movie`` in ``stack``; nodes built if missing."""
+    prob, det = STACKS[stack][movie]
+    tag = f"_{stack}" if stack else ""
+    if not (OUT / movie / f"nodes{tag}.npz").exists():
+        build(movie, det, f"{MOVIES[movie][0]}/{prob}", tag)
+    return f"{MOVIES[movie][0]}/{prob}", det, tag
 
 
 def build(movie: str, det_dir: str | None = None, prob: str | None = None, tag: str = "") -> Path:
