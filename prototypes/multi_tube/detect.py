@@ -12,11 +12,13 @@ start on a piece in the band beyond the rim's halo that spans at most 60 degrees
 material that was there earlier farther out; growth only from the tube's most recently joined pixels - but it keeps
 looking for new stubs at other places of the rim after the first tube has started. A new stub must also not be joined
 (through arrived material, at the lower ``Settings.weak_p`` and across gaps of ``Settings.join_px``) to a tube already
-claimed. ``judge`` then counts a tube as the grain's own only if it got ``count_len`` px long and ``count_radial`` px
-out from the rim, was shorter than that when it started and got longer in at least ``grow_bins`` bins over its first
-``order_px`` (it was not there at once), was laid down in order outwards (rank correlation of rim distance and
-arrival), did not start in another grain's start band, and leaves the rim at least ``sep_deg`` from every own tube
-that emerged before it. A tube with two tips (a fork) stays one tube; its second arm is reported apart (``branches``).
+claimed, nor lie opposite an older foreign tube's end at the rim (that tube coming out from under the grain), nor
+start in the movie's last ``persist`` bins. ``judge`` then counts a tube as the grain's own only if it got
+``count_len`` px long and ``count_radial`` px out from the rim, was shorter than that when it started and got longer
+in at least ``grow_bins`` bins over its first ``order_px`` (it was not there at once), was laid down in order
+outwards (rank correlation of rim distance and arrival), did not start in another grain's start band, and leaves the
+rim at least ``sep_deg`` from every own tube that emerged before it. A tube with two tips (a fork) stays one tube;
+its second arm is reported apart (``branches``).
 
     from prototypes.multi_tube.detect import detect
     res = detect("runs/sparsetrack/ld", "g010")      # {"n_tubes": 1, "tubes": [{...}], "others": [...], ...}

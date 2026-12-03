@@ -1,5 +1,14 @@
 {
  "about": "Every grain the multi-tube detector flagged on the real movies, classified from its contact sheet by Claude (not the investigator). round 0: the first run on the sparse movie; round 1: the first rules on movie 2 (commit 83e8625); round 2: the frozen rules (commit 113715b: with the through-grain and late-start refusals), all four movies. See audit.py for the classes.",
+ "first_tubes_lost": {
+  "about": "Not flagged grains: isolated grains of movie 2 that had one own tube in the first run (real_v0, 19 Nov) and have none under the frozen rules because the stub was refused as through_grain. Compact sheets in runs/research/multi_tube/audit_r2/m2_lost_first/. Classes here: own = the refused tube looks like the grain's own; own? = probably; unclear.",
+  "m2": {
+   "g106": {"class": "own", "note": "a bright bump at the lower right from bin ~106 grows into a tube that curls up to the right (~50 px): the grain's own; refused because older foreign material and a dark docked body sit on the grain's left"},
+   "g095": {"class": "own?", "note": "a nub on the left rim is there by bin 118, before the upper neighbour's tube reaches the top of the grain; it grows away to the left (90 px in the first run)"},
+   "g061": {"class": "own?", "note": "a neighbour's tube grows straight into the grain's upper left (bin ~74-84); the bright stub at the lower right is already there at bin 74, as that tube only arrives: too early to be it coming out from under the grain"},
+   "g013": {"class": "unclear", "note": "a tangle of bodies and tubes; a light-cored stub grows down from the bottom from bin ~306; whose it is cannot be told"}
+  }
+ },
  "grains": {
   "ld": {
    "g018": {"class": "neighbour", "round": 0, "note": "clump of four; one 'tube' ran along the neighbour's edge (start in its band), the other leaves between this grain and the one above"}

@@ -125,8 +125,9 @@ def read_cache(seed: int, st: Settings, preset: str = "v6", log=print) -> dict:
     return {"grains": results}
 
 
-def read_stacks(seed: int, st: Settings, preset: str = "v6") -> dict:
-    """The same readings from the kept stacks (no cache needed)."""
+def read_stacks(seed: int, st: Settings, preset: str = "v6", save: bool = False) -> dict:
+    """The same readings from the kept stacks (no cache needed). ``save``: write them over ``<name>_pred.json`` (what
+    ``report`` reads), so that the kept readings are those of the rules as they now stand."""
     name = name_of(seed, preset)
     grains = json.loads((SYN / f"{name}_census.json").read_text())["grains"]
     stacks = load_stacks(SYN / f"{name}_stacks.npz")
@@ -137,6 +138,8 @@ def read_stacks(seed: int, st: Settings, preset: str = "v6") -> dict:
             raise SystemExit(f"{name}: stacks were kept at half {stk['half']} px, not {st.half}")
         others = [o for o in grains if o["id"] != g["id"]]
         results.append(read_maps(grain_maps(stk, g, others, st), g, st, lost_from=stk["lost_from"]))
+    if save:
+        (SYN / f"{name}_pred.json").write_text(json.dumps({"settings": st.__dict__, "grains": results}))
     return {"grains": results}
 
 
@@ -356,7 +359,8 @@ def main(argv=None) -> None:
     if args.cmd in ("rescore", "report"):
         rows = []
         for s in args.seeds or [args.seed]:
-            res = (read_stacks(s, st, args.preset) if args.cmd == "rescore"
+            # rescore with the rules as they stand (no --set) also renews the kept readings
+            res = (read_stacks(s, st, args.preset, save=not args.set) if args.cmd == "rescore"
                    else json.loads((SYN / f"{name_of(s, args.preset)}_pred.json").read_text()))
             r = scored(s, res, args.preset, args.min_px)
             show(name_of(s, args.preset), r)
