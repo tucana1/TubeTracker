@@ -45,6 +45,11 @@ W_CARRY = 8        # fresh candidates of this many bins are carried on
 NMS = 3.0
 MAX_C = 32
 PAIR_SHRINK, PAIR_GROW = 8.0, 16.0  # pairs of consecutive candidates kept: length change -8 .. +16 px a bin
+# the gated reader (Params.tiptraj_gate > 0): candidates are also looked for round the tips of the best chains so far
+GATE_SEEDS = 3     # ...of this many chains (ending at least GATE_APART px from each other) and the held tube
+GATE_APART = 10.0
+K_GATE = 4         # detector peaks within the gate of each such tip (the strongest; any strength >= DET_MIN)
+K_GATE_END = 2     # far ends of map pieces within the gate of each such tip
 DETECTOR_K = 6     # the detector's short interval (bins)
 DET_SCALE = np.array([20.0, 8.0, 20.0], np.float32)
 # version 3 inputs (prototypes/tip_detector/common3.py): the 3-bin mean M(b) less its local median, its changes over
@@ -335,7 +340,9 @@ class _Track:
         self.prev = None
         self.bins: dict[int, dict] = {}
 
-    def step(self, b: int, P, Dfull) -> None:
+    def step(self, b: int, P, Dfull, seeds: list | None = None, gate: float = 0.0) -> None:
+        """Bin ``b``'s candidates. ``seeds`` (the gated reader): tips in the grain's frame; detector peaks and map
+        ends within ``gate`` px of one are candidates too, however weak beside the rest of the window."""
         from scipy.ndimage import gaussian_filter1d
         from scipy.spatial import cKDTree
         from skimage.graph import MCP_Geometric
@@ -349,6 +356,7 @@ class _Track:
         Dt = _crop(Dfull, ix, iy, H).astype(np.float32) / 250.0 if Dfull is not None else None
         rg = np.hypot(jj - gx, ii - gy)
         cand, src = [], []
+        seeds_c = [np.asarray(q, float) - to_grain for q in seeds] if seeds and gate > 0 else []
         if Dt is not None:
             m = np.where((rg >= r - 2) & (rg <= H - 4), Dt, -1.0).astype(np.float32)
             pk = (m == cv2.dilate(m, np.ones((9, 9), np.uint8))) & (m >= DET_MIN)
@@ -360,6 +368,15 @@ class _Track:
             for sel, extra in ((order[near[order]], K_NEAR), (order, K_DET)):
                 kmax = len(cand) + extra
                 for o in sel:
+                    if len(cand) >= kmax:
+                        break
+                    q = (float(xs[o]), float(ys[o]))
+                    if all(math.hypot(q[0] - a, q[1] - c) >= 4 for a, c in cand):
+                        cand.append(q)
+                        src.append(1)
+            for sq in seeds_c:  # the strongest peaks round the best chains' tips (a long tube's tip late in a crowded
+                kmax = len(cand) + K_GATE  # field is far from the window's strongest)
+                for o in order[np.hypot(xs[order] - sq[0], ys[order] - sq[1]) <= gate]:
                     if len(cand) >= kmax:
                         break
                     q = (float(xs[o]), float(ys[o]))
@@ -417,6 +434,16 @@ class _Track:
                     n_end += 1
                 if n_end >= K_END:
                     break
+            for sq in seeds_c:
+                n_end = 0
+                for o in np.argsort(-np.where(np.hypot(xs - sq[0], ys - sq[1]) <= gate, cm[ys, xs], -1.0), kind="stable"):
+                    if n_end >= K_GATE_END or math.hypot(xs[o] - sq[0], ys[o] - sq[1]) > gate:
+                        break
+                    q = (float(xs[o]), float(ys[o]))
+                    if all(math.hypot(q[0] - a, q[1] - c) >= NMS for a, c in cand):
+                        cand.append(q)
+                        src.append(2)
+                        n_end += 1
         fresh, fresh_src = np.array(cand, float).reshape(-1, 2), list(src)
         for q, sf in zip(guided, guided_src):  # not carried on: the guide is there at every bin
             if all(math.hypot(q[0] - a, q[1] - c) >= NMS for a, c in cand):
@@ -544,30 +571,19 @@ def unary(F: np.ndarray, w: dict, det_scale: float = 1.0) -> np.ndarray:
     return w["theta"] - S
 
 
-def viterbi(bins: dict[int, dict], rs: int, nb: int, w: dict, det_scale: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
-    """Per bin (rs .. nb-1): the chosen candidate (-1: not germinated, -2: held at the last reading) and the length.
-    States: not germinated (N), each candidate, and held (H: no candidate explains the bin; it keeps the length, tip
-    and body of the reading it came from, at ``w_hold`` a bin, and may hand over to a candidate later at ``w_reacq``
-    if the length change and the body agree; it keeps its best predecessor's attributes, a greedy step inside an
-    otherwise exact Viterbi). See prototypes/tip_trajectory/dp.py, of which this is a copy."""
-    w_hold, w_reacq = w.get("w_hold", 0.3), w.get("w_reacq", 0.5)
-    off, Fs, n0 = {}, [], 0
-    for b in sorted(bins):
-        if bins[b]["n"]:
-            Fs.append(bins[b]["F"])
-            off[b] = (n0, n0 + bins[b]["n"])
-            n0 += bins[b]["n"]
-    choice, out_L = np.full(nb - rs, -1), np.zeros(nb - rs)
-    if not Fs:
-        return choice, out_L
-    F_all = np.concatenate(Fs)
-    L_all, U_all = lengths(F_all, w), unary(F_all, w, det_scale)
-    S_all = np.where(L_all <= w.get("l0_max", 1e9), w["w_on"] + w.get("w_l0", 1e3) * np.maximum(0.0, L_all - w["l0"]) / 10.0,
-                     np.inf)
-    Lof = lambda bb, kk: float(L_all[off[bb][0] + kk])  # noqa: E731
-    cN, cH, hold, prev, back = 0.0, np.inf, None, None, {}
-    for b in range(rs, nb):
-        B = bins.get(b, {"n": 0})
+class _Forward:
+    """The Viterbi's forward pass, one bin at a time (``push``), and its way back (``finish``). Between the two the
+    tips of the best chains so far can be asked for (``seeds``): the gated reader looks for the next bin's candidates
+    round them."""
+
+    def __init__(self, rs: int, nb: int, w: dict, det_scale: float = 1.0):
+        self.rs, self.nb, self.w, self.det_scale = rs, nb, w, det_scale
+        self.w_hold, self.w_reacq = w.get("w_hold", 0.3), w.get("w_reacq", 0.5)
+        self.cN, self.cH, self.hold, self.prev, self.back, self.L = 0.0, np.inf, None, None, {}, {}
+
+    def push(self, b: int, B: dict, bins: dict[int, dict]) -> None:
+        w, w_hold = self.w, self.w_hold
+        cH, hold, prev = self.cH, self.hold, self.prev
         if not B["n"]:
             if prev is not None and np.isfinite(prev[1]).any():
                 j = int(np.argmin(prev[1]))
@@ -578,11 +594,14 @@ def viterbi(bins: dict[int, dict], rs: int, nb: int, w: dict, det_scale: float =
                 prev = (prev[0], prev[1] + w_hold, prev[2])
             else:
                 cH += w_hold
-            back[b] = ("empty", hold)
-            continue
-        s0, s1 = off[b]
-        L, U, n = L_all[s0:s1], U_all[s0:s1], s1 - s0
-        best = cN + S_all[s0:s1]
+            self.back[b] = ("empty", hold)
+            self.cH, self.hold, self.prev = cH, hold, prev
+            return
+        L, U = lengths(B["F"], w), unary(B["F"], w, self.det_scale)
+        self.L[b] = L
+        n = len(L)
+        best = self.cN + np.where(L <= w.get("l0_max", 1e9), w["w_on"] + w.get("w_l0", 1e3) * np.maximum(0.0, L - w["l0"]) / 10.0,
+                                  np.inf)
         code = np.full(n, -1)
         if prev is not None and B["pairs_with"] == prev[0] and len(B["pairs"]):
             pb, pc, pL = prev
@@ -612,7 +631,7 @@ def viterbi(bins: dict[int, dict], rs: int, nb: int, w: dict, det_scale: float =
                 d_fwd = np.minimum.reduceat(np.hypot(*(cat - tip_h).T), starts)
                 d_back = np.sqrt(((B["tips"][:, None, :] - body_h[None]) ** 2).sum(-1)).min(1)
                 d = np.where(dL >= 0, d_fwd, d_back)
-                T = np.where(ok & (d <= w.get("cap_reacq", w["cap_tip"])), cH + w_reacq
+                T = np.where(ok & (d <= w.get("cap_reacq", w["cap_tip"])), cH + self.w_reacq
                              + w["w_shrink"] * np.maximum(0.0, -dL) + w["w_cons"] * np.maximum(0.0, d - 1.5), np.inf)
                 better = T < best
                 best[better], code[better] = T[better], -3
@@ -621,40 +640,75 @@ def viterbi(bins: dict[int, dict], rs: int, nb: int, w: dict, det_scale: float =
             j = int(np.argmin(prev[1]))
             if prev[1][j] + w_hold < cH_new:
                 cH_new, hold_here = prev[1][j] + w_hold, (prev[0], j, float(prev[2][j]))
-        back[b] = (code, hold)
-        prev = (b, best + U, L)
-        cH, hold = cH_new, hold_here
-    endC = prev[1].min() if prev is not None else np.inf
-    if min(endC, cH) >= cN:
-        return choice, out_L
-    state = ("C", prev[0], int(np.argmin(prev[1]))) if endC <= cH else ("H", nb - 1, hold)
-    b = nb - 1
-    while b >= rs:
-        if state[0] == "C":
-            sb, k = state[1], state[2]
-            for bb in range(sb + 1, b + 1):
-                choice[bb - rs], out_L[bb - rs] = -2, Lof(sb, k)
-            choice[sb - rs], out_L[sb - rs] = k, Lof(sb, k)
-            code = back[sb][0][k]
-            if code == -1:
-                break
-            if code == -3:
-                state = ("H", sb - 1, back[sb][1])
+        self.back[b] = (code, hold)
+        self.prev = (b, best + U, L)
+        self.cH, self.hold = cH_new, hold_here
+
+    def seeds(self, bins: dict[int, dict], m: int, apart: float) -> list[np.ndarray]:
+        """The tips (grain frame) of the ``m`` cheapest chains so far that end at least ``apart`` px from each other,
+        and the tip the held tube was last read at."""
+        out = []
+        if self.prev is not None:
+            pb, pc, _ = self.prev
+            tips = bins[pb]["tips"]
+            for j in np.argsort(pc, kind="stable"):
+                if not np.isfinite(pc[j]) or len(out) >= m:
+                    break
+                if all(math.hypot(*(tips[j] - q)) >= apart for q in out):
+                    out.append(np.asarray(tips[j], float))
+        if np.isfinite(self.cH) and self.hold is not None:
+            q = np.asarray(bins[self.hold[0]]["tips"][self.hold[1]], float)
+            if all(math.hypot(*(q - t)) >= apart for t in out):
+                out.append(q)
+        return out
+
+    def finish(self, bins: dict[int, dict]) -> tuple[np.ndarray, np.ndarray]:
+        rs, nb, prev, cH, back = self.rs, self.nb, self.prev, self.cH, self.back
+        choice, out_L = np.full(nb - rs, -1), np.zeros(nb - rs)
+        Lof = lambda bb, kk: float(self.L[bb][kk])  # noqa: E731
+        endC = prev[1].min() if prev is not None else np.inf
+        if min(endC, cH) >= self.cN:
+            return choice, out_L
+        state = ("C", prev[0], int(np.argmin(prev[1]))) if endC <= cH else ("H", nb - 1, self.hold)
+        b = nb - 1
+        while b >= rs:
+            if state[0] == "C":
+                sb, k = state[1], state[2]
+                for bb in range(sb + 1, b + 1):
+                    choice[bb - rs], out_L[bb - rs] = -2, Lof(sb, k)
+                choice[sb - rs], out_L[sb - rs] = k, Lof(sb, k)
+                code = back[sb][0][k]
+                if code == -1:
+                    break
+                if code == -3:
+                    state = ("H", sb - 1, back[sb][1])
+                else:
+                    pb = bins[sb]["pairs_with"]
+                    for bb in range(pb + 1, sb):
+                        choice[bb - rs], out_L[bb - rs] = -2, Lof(pb, int(code))
+                    state = ("C", pb, int(code))
+                b = state[1]
             else:
-                pb = bins[sb]["pairs_with"]
-                for bb in range(pb + 1, sb):
-                    choice[bb - rs], out_L[bb - rs] = -2, Lof(pb, int(code))
-                state = ("C", pb, int(code))
-            b = state[1]
-        else:
-            _, hb_end, origin = state
-            if origin is None:
-                break
-            ob, oj, oL = origin
-            for bb in range(ob + 1, hb_end + 1):
-                choice[bb - rs], out_L[bb - rs] = -2, oL
-            state, b = ("C", ob, oj), ob
-    return choice, out_L
+                _, hb_end, origin = state
+                if origin is None:
+                    break
+                ob, oj, oL = origin
+                for bb in range(ob + 1, hb_end + 1):
+                    choice[bb - rs], out_L[bb - rs] = -2, oL
+                state, b = ("C", ob, oj), ob
+        return choice, out_L
+
+
+def viterbi(bins: dict[int, dict], rs: int, nb: int, w: dict, det_scale: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
+    """Per bin (rs .. nb-1): the chosen candidate (-1: not germinated, -2: held at the last reading) and the length.
+    States: not germinated (N), each candidate, and held (H: no candidate explains the bin; it keeps the length, tip
+    and body of the reading it came from, at ``w_hold`` a bin, and may hand over to a candidate later at ``w_reacq``
+    if the length change and the body agree; it keeps its best predecessor's attributes, a greedy step inside an
+    otherwise exact Viterbi). See prototypes/tip_trajectory/dp.py, of which this was a copy (``_Forward``)."""
+    fw = _Forward(rs, nb, w, det_scale)
+    for b in range(rs, nb):
+        fw.push(b, bins.get(b, {"n": 0}), bins)
+    return fw.finish(bins)
 
 
 MID_SHIFT, MID_REACH, MID_SMOOTH = 4.0, 8.0, 3
@@ -736,6 +790,26 @@ def candidates(renderer: Renderer, prob: Renderer, det: DetMaps, meta: dict, gra
     return tr.bins
 
 
+def track_gated(renderer: Renderer, prob: Renderer, det: DetMaps, meta: dict, grain: dict, drift: np.ndarray,
+                half: int, w: dict, det_scale: float, gate: float) -> tuple[dict[int, dict], np.ndarray, np.ndarray]:
+    """``candidates`` and ``viterbi`` in one pass over the bins: each bin's candidates also hold the detector peaks
+    and map ends within ``gate`` px of the tips of the best chains up to the bin before (``_Forward.seeds``). The
+    window's strongest peaks alone starve a long tube late in a crowded field: its tip is one of a hundred."""
+    from .analyze import exit_edge
+    rs, nb = int(meta.get("ref_start", 0)), int(meta["n_bins"])
+    gx, gy, gr = float(grain["x"]), float(grain["y"]), float(grain["r"])
+    cx, cy = gx + drift[rs][0], gy + drift[rs][1]
+    early = np.mean([np.nan_to_num(renderer.crop(k, cx, cy, 64)) for k in range(rs, rs + 3)], axis=0)
+    edges = np.array([exit_edge(early, 63.5, gr, math.radians(5.0 * k)) for k in range(72)])
+    tr = _Track(gx, gy, gr, drift, edges, half)
+    fw = _Forward(rs, nb, w, det_scale)
+    for b in range(rs, nb):
+        tr.step(b, prob.bins[b], det.tip(b), fw.seeds(tr.bins, GATE_SEEDS, GATE_APART), gate)
+        fw.push(b, tr.bins[b], tr.bins)
+    choice, L = fw.finish(tr.bins)
+    return tr.bins, choice, L
+
+
 def read(res: dict, renderer: Renderer, prob: Renderer, meta: dict, grain: dict, p, det: DetMaps,
          det_scale: float = 1.0) -> dict:
     """A reading ``res`` (any reader's, for its drift) read again by the tip-trajectory reader: its germination
@@ -746,8 +820,12 @@ def read(res: dict, renderer: Renderer, prob: Renderer, meta: dict, grain: dict,
     drift = drift_per_bin(res, rs, nb)
     half = int(p.tiptraj_half)
     scale = det_scale if w.get("det_norm") else 1.0
-    bins = candidates(renderer, prob, det, meta, grain, drift, half)
-    choice, L = viterbi(bins, rs, nb, w, scale)
+    gate = float(getattr(p, "tiptraj_gate", 0.0) or 0.0)
+    if gate > 0:
+        bins, choice, L = track_gated(renderer, prob, det, meta, grain, drift, half, w, scale, gate)
+    else:
+        bins = candidates(renderer, prob, det, meta, grain, drift, half)
+        choice, L = viterbi(bins, rs, nb, w, scale)
     if getattr(p, "tiptraj_guided", False) and (choice >= 0).any():
         # second pass: the first reading's tube followed along the map (its tip, points beyond it, its corridor)
         guide = {rs + i: bins[rs + i]["bodies"][k] for i, k in enumerate(choice) if k >= 0}

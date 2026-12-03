@@ -4,6 +4,8 @@
     nice -n 10 .venv/bin/python -m prototypes.multi_tube.sheets --movie wt --flagged          # every flagged grain
     nice -n 10 .venv/bin/python -m prototypes.multi_tube.sheets --movie m2 --flagged --compact --out DIR
     nice -n 10 .venv/bin/python -m prototypes.multi_tube.sheets --cache DIR --prob DIR --grains g007 --out DIR
+    nice -n 10 .venv/bin/python -m prototypes.multi_tube.sheets --cache runs/sparsetrack/<movie>/cache --flagged --compact
+                                                         # any analysed movie, after run_real --cache (its own maps)
 
 A sheet (PNG) for one grain, in the grain's own frame (census place + followed drift):
 - rows 1 and 3: ten times as the movie shows them (bin number top left; "+k" = bins after the second tube's start);
@@ -31,7 +33,7 @@ import numpy as np
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 from prototypes.multi_tube.detect import Drifts, Settings, detect_grain, open_cache, open_det  # noqa: E402
-from prototypes.multi_tube.run_real import MOVIES, OUT, settings  # noqa: E402
+from prototypes.multi_tube.run_real import MOVIES, OUT, own_maps, settings  # noqa: E402
 
 COLOURS = [(0, 255, 255), (255, 0, 255), (255, 255, 0), (0, 255, 0)]  # BGR: yellow, magenta, cyan, green
 GREY, RIM = (170, 170, 170), (0, 140, 255)
@@ -217,10 +219,14 @@ def main(argv=None) -> None:
         cache, det = (REPO / p for p in MOVIES[args.movie])
         drift_file = OUT / "drift" / f"{args.movie}.json"
         name = args.movie
-    else:
+    elif args.prob:
         cache, det = Path(args.cache), (Path(args.det) if args.det else None)
         drift_file = Path(args.drift) if args.drift else None
         name = cache.name
+    else:  # a movie SparseTrack has analysed: the shipped networks' maps inside its cache, run_real's drifts
+        name, cache, det, args.prob = own_maps(Path(args.cache))
+        det = Path(args.det) if args.det else det
+        drift_file = Path(args.drift) if args.drift else OUT / "drift" / f"{name}.json"
     renderer, prob, meta, grains = open_cache(cache, args.prob)
     dm, scale = open_det(det)
     ids = args.grains.split(",") if args.grains else []

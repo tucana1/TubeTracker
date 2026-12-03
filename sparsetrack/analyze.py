@@ -264,6 +264,9 @@ class Params:
                                        # points beyond it, a corridor along its body); twice the reading time
     tiptraj_mid: bool = True           # lengths along the middle of the tube's band, not the inside of its curves
                                        # (tiptraj.mid_correction; ld-chosen: ld +2, m2 +1, m1 +1 lengths)
+    # the tip-trajectory reader looks for each bin's candidates also within this many px of the tips of its best
+    # chains so far (0 = off: only the window's strongest detector peaks and farthest map ends, 0.9.x-0.10.0)
+    tiptraj_gate: float = 0.0
     # the tip-trajectory reader's young lengths (up to ~15 px): "learned" = the straight distance from a learned
     # exit point to the reader's tip (sparsetrack/exitpoint.py; held out: movie 1 26 -> 34 of 50 lengths, movie 2
     # 24 -> 33 of 54, wild type 40 -> 41 of 83, the sparse movie unchanged); "off" = the reader's own (0.9.x)

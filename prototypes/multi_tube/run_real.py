@@ -3,6 +3,8 @@
     nice -n 10 .venv/bin/python -m prototypes.multi_tube.run_real                 # all four movies
     nice -n 10 .venv/bin/python -m prototypes.multi_tube.run_real --movies ld --tag try --set join_px=5
     nice -n 10 .venv/bin/python -m prototypes.multi_tube.run_real --report        # the table, from the files
+    nice -n 10 .venv/bin/python -m prototypes.multi_tube.run_real --cache runs/sparsetrack/<movie>/cache
+                                                                                  # any analysed movie (its own maps)
 
 Writes ``runs/research/multi_tube/real[_<tag>]/<movie>.json`` (per grain: its own tubes, the tubes not counted and
 why, the refused starts) and prints one line per grain. The grains' followed drifts are kept in
@@ -30,6 +32,19 @@ MOVIES = {
     "m1": ("runs/sparsetrack/m1", "runs/research/tip_detector/det3/tip3_ldm2/m1"),
     "wt": ("runs/sparsetrack/heldout_WT-HZ-10-7-26", "runs/sparsetrack/heldout_WT-HZ-10-7-26/det_tips_v3_all"),
 }
+
+
+def own_maps(cache: Path) -> tuple[str, Path, Path | None, Path]:
+    """(name, cache, tip maps or None, tube maps) of a movie SparseTrack has analysed: the shipped networks' maps
+    inside its cache (the run folder's name, where the cache is a run folder's ``cache``)."""
+    from sparsetrack import learned, tiptraj
+    cache = cache if cache.is_absolute() else REPO / cache
+    name = cache.parent.name if cache.name == "cache" else cache.name
+    prob = cache / f"prob_{learned.MODEL.stem}"
+    if not (prob / "meta.json").exists():
+        raise SystemExit(f"{prob} is not there: analyse the movie first (the app, or `sparsetrack run MOVIE`)")
+    det = cache / f"det_{tiptraj.MODEL.stem}"
+    return name, cache, det if (det / "meta.json").exists() else None, prob
 
 
 def parse_value(v: str):
@@ -104,6 +119,8 @@ def write_csv(path: Path, movie: str, doc: dict, census: list[dict]) -> None:
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--movies", nargs="+", default=list(MOVIES), choices=list(MOVIES))
+    ap.add_argument("--cache", help="instead of --movies: the cache of any movie SparseTrack has analysed; its tube "
+                                    "and tip maps are the shipped networks' inside it (results under its folder's name)")
     ap.add_argument("--tag", default="", help="results go to real_<tag>/ (settings tried side by side)")
     ap.add_argument("--set", nargs="*", default=None, help="Settings overrides, key=value")
     ap.add_argument("--only", help="comma-separated grain ids (nothing is written)")
@@ -114,13 +131,15 @@ def main(argv=None) -> None:
     out = OUT / ("real" + (f"_{args.tag}" if args.tag else ""))
     out.mkdir(parents=True, exist_ok=True)
     (OUT / "drift").mkdir(parents=True, exist_ok=True)
-    for m in args.movies:
-        cache, det = MOVIES[m]
+    todo = [(m, *MOVIES[m], None) for m in args.movies]
+    if args.cache:
+        todo = [own_maps(Path(args.cache))]
+    for m, cache, det, prob in todo:
         census = json.loads((REPO / cache / "grains.json").read_text())["grains"]
         if args.report:
             print(report(m, json.loads((out / f"{m}.json").read_text()), census), flush=True)
             continue
-        res = detect_movie(REPO / cache, st, det_dir=None if args.no_det else REPO / det,
+        res = detect_movie(REPO / cache, st, prob_dir=prob, det_dir=None if args.no_det or det is None else REPO / det,
                            drift_file=OUT / "drift" / f"{m}.json", only=args.only.split(",") if args.only else None,
                            log=lambda s, m=m: print(f"{m} {s}", flush=True))
         if not args.only:
