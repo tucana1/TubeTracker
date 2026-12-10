@@ -73,6 +73,40 @@ def test_the_window_opens_an_analysis_and_takes_a_correction(app, tmp_path, monk
         _yield()
 
 
+def test_a_drawn_tube_is_followed_on_and_the_window_shows_it(app, tmp_path, monkeypatch):
+    pytest.importorskip("torch")
+    from sparsetrack import follow
+    from test_app_corrections import FakeFollower
+    from tubetracker.app.window import MainFrame
+
+    FakeFollower.runs = []
+    monkeypatch.setattr(follow, "Follower", FakeFollower)
+    run = make_run(tmp_path / "runs" / "tiny", {"duration_s": 24000.0, "um_per_px": 0.5, "sample_id": "tiny"})
+    frame = MainFrame(tmp_path / "runs")
+    try:
+        frame.Show()
+        frame.open_path(str(run))
+        frame.reviewer.wait(30)
+        _yield()
+        frame.select("g001", zoom=True)
+        frame.set_bin(20)
+        frame.set_tool("path")
+        frame.on_click((68.0, 50.0), None)
+        frame.on_click((78.0, 50.0), None)                       # 10 px at bin 20 (the model: 22)
+        frame.finish_path()
+        assert "Following the tube on" in frame.notice_text[0]
+        for th in list(frame.reviewer._carry_threads):
+            th.join(20.0)
+        _yield()
+        g = frame._by_id["g001"]
+        assert FakeFollower.runs == [(20, 39, 10.0)] and g["carried"][0]["from"] == 20
+        assert g["L"][30] == pytest.approx(20.0) and "followed on" in frame.notice_text[0]
+        frame.close_movie()
+    finally:
+        frame.Destroy()
+        _yield()
+
+
 def test_a_finished_analysis_opens_by_itself(app, tmp_path):
     """Analyse (here a stand-in worker that puts an analysis in place): progress shows, then the movie opens."""
     import time

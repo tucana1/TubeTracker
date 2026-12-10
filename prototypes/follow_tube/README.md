@@ -12,6 +12,19 @@ set on the wild type and frozen for the others):
 | the reader's young tube at 25 px (`auto`) | 291 | 181 | 183 |
 | ... the longer of the two at each bin | 291 | 190 | 183 (+7, 0 to +15) |
 
+Later on 10 Dec (the follower went into the package: `sparsetrack/follow.py`, which `run` and `auto` now share
+the anchor rule with):
+
+| | scored | follower | reader |
+|---|---|---|---|
+| `auto --relay`: started on the reader's young tube, and carrying on from the reader's tube wherever that has got further by over 10% (5 px) | 291 | 192 | 183 (+9, -1 to +20; 200 px or more 7 of 19 against 2) |
+| `--snap across` (the anchor moves across the tube only; the shipped rule): `run` | 202 | 132 | 115 (+17, +3 to +30) |
+| `--snap across`: `auto --relay` | 291 | 193 (isotonic 195) | 183 (+10, 0 to +21) |
+
+Without `--snap across` the point the body is found again from moves up to 6 px along the tube in half the steps
+(the maximum of the body map in a 13 px window), which leaves back-steps in the body: lengths are the same, the
+body's raw arc is not (213 px for a measured 178), and a tube drawn along it ends short.
+
 History of the recipe (wild type held out, 56 trace pairs; the reader 27, long tubes 3 of 21):
 
 - version 1 (gaps mostly under 40 px, sway 2.5 px, 4 levels), 6 bins a step, body kept and extended: 23, long 7.
