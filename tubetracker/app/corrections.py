@@ -234,9 +234,11 @@ class Reviewer:
                 doc.setdefault("carried", {})[gid] = keep + [seg]
                 self.bench.save("carry", {"grain": gid, "from_bin": b, "to_bin": end, "px": seg["px"][-1]})
             d = self.data
-            grew = seg["px"][-1] - seg["from_px"]
-            msg = (f"{gid}: tube followed on from {d.when(d.frame(b))}: {d.length_words(seg['px'][-1])} at "
-                   f"{d.when(d.frame(seg['bins'][-1]))}" if grew > 0.5 else
+            with self.lock:
+                shown = float(d.grain(gid)["L"][min(end, seg["bins"][-1])])  # as the curve now reads there
+            grew = shown - seg["from_px"]
+            msg = (f"{gid}: tube followed on from {d.when(d.frame(b))}: {d.length_words(shown)} at "
+                   f"{d.when(d.frame(min(end, seg['bins'][-1])))}" if grew > 0.5 else
                    f"{gid}: followed on from {d.when(d.frame(b))}: the tube was not seen to grow further")
             if self.on_carried:
                 self.on_carried(gid, msg)

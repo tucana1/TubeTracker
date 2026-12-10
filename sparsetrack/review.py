@@ -339,6 +339,7 @@ def with_carried(px: np.ndarray, segments: list[dict], anchors: list[tuple[int, 
     answered, the follower's lengths from that trace (never under its length, never over the next checked one).
     From a person's trace to the grain's next one the follower was within tolerance 131 times of 202, the curve
     without it 115 (four movies, each followed by a network that never saw it; 10 Dec 2026)."""
+    from .tiptraj import _isotonic
     out = np.asarray(px, float).copy()
     for seg in segments:
         lo, hi = int(seg["from_bin"]), min(int(seg["to_bin"]), len(out))
@@ -347,7 +348,8 @@ def with_carried(px: np.ndarray, segments: list[dict], anchors: list[tuple[int, 
         b = np.arange(lo + 1, hi)
         top = min((L for k, L in anchors if k == seg["to_bin"]), default=np.inf)
         top = max(top, float(seg["from_px"]))
-        out[b] = np.clip(np.interp(b, seg["bins"], seg["px"], left=float(seg["from_px"])), float(seg["from_px"]), top)
+        v = _isotonic(np.interp(b, seg["bins"], seg["px"], left=float(seg["from_px"])))  # a tube does not shrink
+        out[b] = np.clip(v, float(seg["from_px"]), top)
         if not np.isfinite(top):                       # to the end: nothing after it reads shorter
             out[hi:] = np.maximum(out[hi:], out[hi - 1])
     return np.maximum.accumulate(out)

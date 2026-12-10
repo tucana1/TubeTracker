@@ -230,14 +230,14 @@ def relay_reading(res: dict, renderer, meta: dict, p=None, net=None, cancel=None
     ``START_PX`` long and goes to the movie's end (or to where the grain was lost). Wherever the reader's own reading
     has got further than the follower's by over 10% (5 px), the follower carries on from the reader's tube: the two
     relay each other past the crossings each alone stalls at. From the start on, the lengths, tips and drawn routes
-    are the follower's (lengths never shrinking); before it, the reader's. Flag ``follower:relay_from:<frame>``.
+    are the follower's (lengths made never to shrink); before it, the reader's. Flag ``follower:relay_from:<frame>``.
 
     Leave one movie out (10 Dec 2026): 192 of 291 traced lengths within tolerance against 183 for the reader alone
     (95% interval of the difference -1 to +20 over grains; no movie worse), tubes of 200 px or more 7 of 19 against 2
     (+1 to +10); the median error of tubes of 60 px or more on the two densest movies -2 px against -10 and -13."""
     from .report import turned_path
     from .routes import cut, keep_once
-    from .tiptraj import drift_per_bin
+    from .tiptraj import _isotonic, drift_per_bin
     px = np.asarray((res.get("length") or {}).get("px") or [], float)
     if not str(res.get("status", "")).startswith("emerged") or not len(px) or len(res.get("path") or []) < 2:
         return res
@@ -289,7 +289,8 @@ def relay_reading(res: dict, renderer, meta: dict, p=None, net=None, cancel=None
         if kept:
             b = kept[min(int(np.searchsorted(kept, rs + t)), len(kept) - 1)]
             per_bin[t] = r["routes"][b]
-    L[t0:] = np.maximum.accumulate(L[t0:])
+    if len(L) > t0 + 1:   # a tube does not shrink: the nearest curve that never does (as the tip reader's lengths)
+        L[t0 + 1:] = np.maximum(_isotonic(L[t0 + 1:]), L[t0])
     out["length"] = {"frames": frames, "px": [round(float(v), 2) for v in L]}
     out["final_length_px"] = round(float(L[-1]), 2)
     if tips:
