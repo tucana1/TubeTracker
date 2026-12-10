@@ -13,6 +13,8 @@ a fixed schedule), on build3.py's samples (int8, memory-mapped), with these opti
                (|A| > 4 or |D6| > 3 grey levels within 2 px) that are not within 8 px of a labelled trace or r + 8 px of
                a labelled grain: there the tips of unlabelled tubes would otherwise be taught as background
   --widths     U-Net widths (5 levels: twice the reach, ~90 px)
+  --dense W    also the tips between the traces (prototypes/dense_labels: samplesD_<movie>, where that file exists),
+               all of a movie's together sampled W times as often as its FULL-trace extractions together
 """
 from __future__ import annotations
 
@@ -31,30 +33,53 @@ from .common3 import CHANNELS3, Q, SCALE3
 S = 2 * EXT
 
 
+class Cat:
+    """Two sample arrays read as one (the second after the first)."""
+
+    def __init__(self, a, b):
+        self.a, self.b, self.n = a, b, len(a)
+
+    def __len__(self):
+        return self.n + len(self.b)
+
+    def __getitem__(self, key):
+        i, rest = (key[0], key[1:]) if isinstance(key, tuple) else (key, ())
+        src, j = (self.a, i) if i < self.n else (self.b, i - self.n)
+        return src[(j,) + rest]
+
+
 class Data:
-    def __init__(self, movies, channels, rng, T=128, shift=False, long_w=1.0, protect=False, full_p=0.7):
+    def __init__(self, movies, channels, rng, T=128, shift=False, long_w=1.0, protect=False, full_p=0.7, dense=0.0):
         self.rng, self.T, self.full_p = rng, T, full_p
         self.ci = [CHANNELS3.index(c) for c in channels]
         self.sets = []
         ia, idd = CHANNELS3.index("A"), CHANNELS3.index("D6")
         for m in movies:
             x = np.load(OUT / f"samples3_{m}.npy", mmap_mode="r")
-            z = np.load(OUT / f"samples3_{m}.npz")
+            z = dict(np.load(OUT / f"samples3_{m}.npz"))
+            if dense > 0 and (OUT / f"samplesD_{m}.npz").exists():
+                zd = np.load(OUT / f"samplesD_{m}.npz")
+                x = Cat(x, np.load(OUT / f"samplesD_{m}.npy", mmap_mode="r"))
+                for k in ("scored", "body", "blind", "near", "apex", "info"):
+                    z[k] = np.concatenate([z[k], zd[k]])
             info = z["info"]
             kind = info[:, 2].astype(int)
             use = np.ones(len(kind), bool) if shift else kind != KINDS3.index("shift_apex")
-            full = np.nonzero(use & np.isin(kind, [0, 1, 2, 6]))[0]
-            other = np.nonzero(use & ~np.isin(kind, [0, 1, 2, 6]))[0]
+            full = np.nonzero(use & np.isin(kind, [0, 1, 2, 6, 7]))[0]
+            other = np.nonzero(use & ~np.isin(kind, [0, 1, 2, 6, 7]))[0]
             crowded = float(z["labelled_fraction"]) < 0.6
             sc = self.masks(x, z["scored"], z["body"], z["blind"], z["near"], z["apex"], ia, idd,
                             protect and crowded)
             long_ = (np.nan_to_num(z["apex"][:, :, 3], nan=0.0) >= 60).any(1)
             w = np.where(long_[full] & crowded, long_w, 1.0)
+            isd = kind[full] == 7
+            if isd.any():   # the tips between the traces: together ``dense`` times the FULL-trace extractions' weight
+                w[isd] *= dense * w[~isd].sum() / w[isd].sum()
             self.sets.append({"x": x, "sc": sc, "bo": z["body"], "ap": z["apex"], "full": full, "other": other,
                               "wfull": w / w.sum()})
             print(f"{m}: {len(full)} FULL-trace extractions (long apex {int(long_[full].sum())}, weight "
                   f"{long_w if crowded else 1.0}), {len(other)} others "
-                  f"({ {k: int((kind[use] == i).sum()) for i, k in enumerate(KINDS3)} }); protect "
+                  f"({ {k: int((kind[use] == i).sum()) for i, k in enumerate(KINDS3 + ('dense_apex',))} }); protect "
                   f"{protect and crowded}", flush=True)
         self.jj, self.ii = np.meshgrid(np.arange(T, dtype=np.float32), np.arange(T, dtype=np.float32))
 
@@ -161,13 +186,15 @@ def main(argv=None):
     ap.add_argument("--long-w", type=float, default=1.0)
     ap.add_argument("--protect", action="store_true")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--dense", type=float, default=0.0)
     args = ap.parse_args(argv)
     torch.set_num_threads(2)
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
     chans = [c.strip() for c in args.channels.split(",")]
     widths = tuple(int(w) for w in args.widths.split(","))
-    data = Data(args.train, chans, rng, T=args.crop, shift=args.shift, long_w=args.long_w, protect=args.protect)
+    data = Data(args.train, chans, rng, T=args.crop, shift=args.shift, long_w=args.long_w, protect=args.protect,
+                dense=args.dense)
     dev = "mps" if torch.backends.mps.is_available() else "cpu"
     net = unet(len(chans), 2, widths)
     with torch.no_grad():

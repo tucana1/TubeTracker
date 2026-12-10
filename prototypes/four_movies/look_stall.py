@@ -10,6 +10,7 @@ runs/research/four_movies/cands/<movie>/<gid>.pkl. Output: runs/research/four_mo
 from __future__ import annotations
 
 import json
+import os
 import pickle
 import sys
 
@@ -30,7 +31,8 @@ def setup(movie: str):
     meta = json.loads((cache / "meta.json").read_text())
     R = Renderer(*stack.load(cache))
     prob = Renderer(*stack.load(cache / f"prob_{HELD_OUT[movie]['model'].split('/')[-1][:-3]}"))
-    det = tiptraj.DetMaps(REPO / HELD_OUT[movie]["tiptraj_det"])
+    # TT_DET: another detector's maps (a folder with one sub-folder a movie, as prototypes/tip_detector/maps3 writes)
+    det = tiptraj.DetMaps(REPO / os.environ["TT_DET"] / movie if os.environ.get("TT_DET") else REPO / HELD_OUT[movie]["tiptraj_det"])
     pred = {g["id"]: g for g in json.loads((OUT / f"{movie}_v11" / "predictions.json").read_text())["grains"]}
     census = {c["id"]: c for c in json.loads((cache / "grains.json").read_text())["grains"]}
     return cache, meta, R, prob, det, pred, census
