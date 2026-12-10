@@ -1,10 +1,18 @@
 """The tip-trajectory reader's settings on kept candidates: checked against the bench and asked what the candidates
-could give at best. Work in progress (3 Dec 2026): ``build`` has run; ``check`` and ``oracle`` have not been run yet;
-the leave-one-movie-out tuner these are for is not written.
+could give at best, and tuned leave one movie out.
 
     python -m prototypes.four_movies.retune build MOVIE [--all] [GID ...]   # candidates of the grains the reader reads
     python -m prototypes.four_movies.retune check [MOVIE ...]               # the offline reading against bench v11
     python -m prototypes.four_movies.retune oracle [MOVIE ...]              # is the right tip among the candidates?
+    python -m prototypes.four_movies.retune tune TAG [--n N] [--seed S] [--no-ld-all] [--workers K]
+    python -m prototypes.four_movies.retune show TAG                        # a finished tuning's table again
+
+``tune``: five searches at once, one per movie left out and one on all four; each starts at the shipped settings and
+tries changes of its own best (``tip_trajectory/tune.py``'s moves, wider ranges). Every setting tried is read on all
+grains, and each search takes it over if it is better on ITS training movies: objective = lengths within tolerance +
+length-and-tip + onsets + half the soft count (``tally``). A fold's settings never see its movie; the networks whose
+candidates they are tuned on did see that movie's traces (each movie's candidates come from networks without ITS
+traces only: the strict version needs twelve more networks). Output runs/research/four_movies/retune/<TAG>.json.
 
 A grain's candidates do not depend on the Viterbi's settings (``tiptraj.candidates``: 17 s a grain), the search over
 them takes 60 ms. They are kept once per grain (runs/research/four_movies/cands/<movie>/<gid>.pkl: the candidates with
@@ -20,6 +28,7 @@ wild type 28 of 30); ``--all`` also keeps the others (ld: read by the change rea
 from __future__ import annotations
 
 import json
+import os
 import pickle
 import sys
 import time
@@ -32,7 +41,9 @@ from sparsetrack.evaluate import interval_distance
 
 from .bench import HELD_OUT, MOVIES, OUT, REPO, scored
 
-CANDS = REPO / "runs/research/four_movies/cands"
+# TT_CANDS names another set of kept candidates (cands_<name>), TT_MEMORY the map memory they are built with
+CANDS = REPO / "runs/research/four_movies" / ("cands_" + os.environ["TT_CANDS"] if os.environ.get("TT_CANDS") else "cands")
+MEMORY = int(os.environ.get("TT_MEMORY", "0"))
 RES = REPO / "runs/research/four_movies/retune"
 PAD = 24   # px round the candidates' crop for the middle-of-the-tube correction
 
@@ -61,7 +72,7 @@ def build(movie: str, ids: list[str] | None = None, every: bool = False) -> None
         t0 = time.time()
         g = census[gid]
         drift = tiptraj.drift_per_bin(pred[gid], rs, nb)
-        bins = tiptraj.candidates(R, prob, det, meta, g, drift, half)
+        bins = tiptraj.candidates(R, prob, det, meta, g, drift, half, memory=MEMORY)
         t1 = time.time()
         H = half + PAD
         for b, B in bins.items():
@@ -269,9 +280,166 @@ def oracle(movies: list[str]) -> None:
                                     for c, v in tab.items() if v[0]), flush=True)
 
 
+# ----------------------------------------------------------------------------- the search
+SPACE = {  # name: (low, high); the settings not named keep the shipped values
+    "c": (-2.5, 3.0), "theta": (-0.5, 1.5), "w_det": (0.0, 3.0), "w_sup": (0.0, 3.0), "w_gap": (0.0, 2.0),
+    "w_ahead": (0.0, 1.0), "w_tan": (0.0, 2.0), "w_carry": (0.0, 0.5), "w_on": (0.0, 3.0), "l0": (5.0, 30.0),
+    "vmax": (2.0, 10.0), "shrink": (0.5, 8.0), "w_shrink": (0.0, 1.5), "w_cons": (0.0, 1.5), "w_share": (0.0, 1.5),
+    "cap_tip": (3.0, 20.0), "cap_share": (3.0, 20.0), "w_ext": (0.0, 1.0), "c_end": (-3.0, 3.0), "w_l0": (0.0, 3.0),
+    "w_hold": (0.0, 1.5), "w_reacq": (0.0, 3.0), "cap_reacq": (4.0, 40.0), "edge_clip": (1.5, 7.0),
+    "l0_max": (30.0, 120.0)}
+FOLDS = ("ld", "m2", "m1", "wt", "none")   # the movie a search never sees
+
+
+def move(rng, around: dict, scale: float) -> dict:
+    p = dict(around)
+    names = [k for k in SPACE if rng.random() < 0.3] or [str(rng.choice(list(SPACE)))]
+    for k in names:
+        lo, hi = SPACE[k]
+        p[k] = float(np.clip(around[k] + rng.normal(0, scale * (hi - lo)), lo, hi))
+    return p
+
+
+def _worker(conn, jobs: list[tuple[str, str]]) -> None:
+    Cs, Ts = {}, {}
+    for m in sorted({m for m, _ in jobs}):
+        ids = [g for mm, g in jobs if mm == m]
+        Cs.update({(m, g): C for g, C in load(m, ids).items()})
+        Ts.update({(m, g): T for g, T in targets(m, ids).items()})
+    conn.send(sorted(Cs))
+    while True:
+        w = conn.recv()
+        if w is None:
+            return
+        conn.send({k: marks(reading(C, w), Ts[k]) for k, C in Cs.items()})
+
+
+class Readers:
+    """All kept grains read under one setting, in ``k`` processes (each keeps its share of the candidates)."""
+
+    def __init__(self, jobs: list[tuple[str, str]], k: int = 3):
+        import multiprocessing as mp
+        ctx = mp.get_context("spawn")
+        sizes = sorted(((CANDS / m / f"{g}.pkl").stat().st_size, m, g) for m, g in jobs
+                       if (CANDS / m / f"{g}.pkl").exists())
+        self.procs = []
+        for i in range(k):
+            a, b = ctx.Pipe()
+            pr = ctx.Process(target=_worker, args=(b, [(m, g) for _, m, g in sizes[::-1][i::k]]), daemon=True)
+            pr.start()
+            self.procs.append((pr, a))
+        self.keys = sorted(key for _, a in self.procs for key in a.recv())
+
+    def __call__(self, w: dict) -> dict:
+        for _, a in self.procs:
+            a.send(w)
+        out = {}
+        for _, a in self.procs:
+            out.update(a.recv())
+        return out
+
+    def close(self) -> None:
+        for pr, a in self.procs:
+            a.send(None)
+            pr.join(5)
+
+
+def objective(t: dict) -> float:
+    return t["lengths"] + t["lt"] + t["onsets"] + 0.5 * t["soft"]
+
+
+def by_movie(ms: dict, movies, tip_only: bool = True, extra: set | None = None) -> dict:
+    return tally([v for (m, g), v in ms.items() if m in movies and (not tip_only or (m, g) not in (extra or set()))])
+
+
+def paired(a: dict, b: dict, keys: list, n: int = 2000, seed: int = 0) -> tuple[int, int, int]:
+    """Lengths within tolerance, b less a, with a 95% bootstrap interval over grains."""
+    d = np.array([tally([b[k]])["lengths"] - tally([a[k]])["lengths"] for k in keys])
+    rng = np.random.default_rng(seed)
+    bs = np.sort([d[rng.integers(0, len(d), len(d))].sum() for _ in range(n)]) if len(d) else np.zeros(1)
+    return int(d.sum()), int(bs[int(0.025 * len(bs))]), int(bs[int(0.975 * len(bs)) - 1])
+
+
+def table(doc: dict) -> str:
+    lines = []
+    for f in FOLDS:
+        r = doc["folds"][f]
+        test = (f"test {f}: lengths {r['test']['lengths']}/{r['test']['n']} (shipped {r['test0']['lengths']}; "
+                f"{r['paired'][0]:+d}, {r['paired'][1]:+d}..{r['paired'][2]:+d}) l&t {r['test']['lt']} "
+                f"({r['test0']['lt']}) onsets {r['test']['onsets']}/{r['test']['n_on']} ({r['test0']['onsets']})"
+                if f != "none" else "all four movies in the tuning")
+        lines.append(f"without {f}: tuning lengths {r['train']['lengths']}/{r['train']['n']} (shipped "
+                     f"{r['train0']['lengths']}) l&t {r['train']['lt']} ({r['train0']['lt']}) onsets "
+                     f"{r['train']['onsets']}/{r['train']['n_on']} ({r['train0']['onsets']}) | {test}")
+    loo = [doc["folds"][f] for f in FOLDS if f != "none"]
+    lines.append(f"left-out movies together: lengths {sum(r['test']['lengths'] for r in loo)}/"
+                 f"{sum(r['test']['n'] for r in loo)} (shipped {sum(r['test0']['lengths'] for r in loo)}), onsets "
+                 f"{sum(r['test']['onsets'] for r in loo)}/{sum(r['test']['n_on'] for r in loo)} (shipped "
+                 f"{sum(r['test0']['onsets'] for r in loo)})")
+    return "\n".join(lines)
+
+
+def tune(tag: str, n: int = 2000, seed: int = 0, ld_all: bool = True, workers: int = 3) -> None:
+    rng = np.random.default_rng(seed)
+    jobs, extra = [], set()
+    for m in MOVIES:
+        tr = tip_read(m)
+        jobs += [(m, g) for g in tr]
+        if m == "ld" and ld_all:   # the sparse movie's other grains (the change reader's in the tracker): tuning only
+            lab = json.loads((REPO / MOVIES[m][1]).read_text())
+            more = [(m, g) for g in scored(lab) if g not in tr and (CANDS / m / f"{g}.pkl").exists()]
+            jobs += more
+            extra |= set(more)
+    R = Readers(jobs, workers)
+    keys = R.keys
+    w0 = {**tiptraj.weights(Params()), "l0_max": 60.0}
+    m0 = R(w0)
+    train_of = {f: [k for k in keys if k[0] != f] for f in FOLDS}
+    test_of = {f: [k for k in keys if k[0] == f and k not in extra] for f in FOLDS}
+    J = lambda ms, ks: objective(tally([ms[k] for k in ks]))  # noqa: E731
+    best = {f: (J(m0, train_of[f]), w0, m0) for f in FOLDS}
+    RES.mkdir(parents=True, exist_ok=True)
+    t0 = time.time()
+    print(f"{len(keys)} grains ({len(extra)} for tuning only), start: "
+          + " ".join(f"{f} {best[f][0]:.1f}" for f in FOLDS), flush=True)
+    for i in range(n):
+        f = FOLDS[i % len(FOLDS)]
+        scale = 0.25 if i < n // 4 else 0.15 if i < n // 2 else 0.08 if i < 3 * n // 4 else 0.04
+        w = move(rng, best[f][1], scale)
+        ms = R(w)
+        for ff in FOLDS:
+            j = J(ms, train_of[ff])
+            if j > best[ff][0]:
+                best[ff] = (j, w, ms)
+                if ff == f or ff == "none":
+                    t = tally([ms[k] for k in train_of[ff]])
+                    print(f"[{i}] without {ff}: {j:.1f} lengths {t['lengths']}/{t['n']} l&t {t['lt']} onsets "
+                          f"{t['onsets']}/{t['n_on']} ({time.time() - t0:.0f} s)", flush=True)
+        if i % 100 == 99 or i == n - 1:
+            doc = {"tag": tag, "n": i + 1, "seed": seed, "ld_all": ld_all, "shipped": w0, "folds": {}}
+            for ff in FOLDS:
+                j, w, ms = best[ff]
+                doc["folds"][ff] = {
+                    "weights": w, "objective": j,
+                    "train": tally([ms[k] for k in train_of[ff]]), "train0": tally([m0[k] for k in train_of[ff]]),
+                    "test": tally([ms[k] for k in test_of[ff]]), "test0": tally([m0[k] for k in test_of[ff]]),
+                    "paired": paired(m0, ms, test_of[ff]),
+                    "per_movie": {m: tally([ms[k] for k in keys if k[0] == m and k not in extra]) for m in MOVIES}}
+            (RES / f"{tag}.json").write_text(json.dumps(doc, default=float))
+    R.close()
+    print(table(doc), flush=True)
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     cmd, a = a[0], a[1:]
+    if cmd == "tune":
+        opt = lambda k, d: type(d)(a[a.index(k) + 1]) if k in a else d  # noqa: E731
+        tune(a[0], opt("--n", 2000), opt("--seed", 0), "--no-ld-all" not in a, opt("--workers", 3))
+        raise SystemExit
+    if cmd == "show":
+        print(table(json.loads((RES / f"{a[0]}.json").read_text())))
+        raise SystemExit
     if cmd == "build":
         build(a[0], [x for x in a[1:] if not x.startswith("--")] or None, "--all" in a)
     elif cmd == "check":

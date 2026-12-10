@@ -328,8 +328,14 @@ class _Track:
     """One grain's candidates, bin by bin."""
 
     def __init__(self, x: float, y: float, r: float, drift: np.ndarray, edges: np.ndarray, half: int,
-                 guide: dict | None = None):
+                 guide: dict | None = None, memory: int = 0):
         self.x, self.y, self.r, self.drift, self.edges, self.H = x, y, r, drift, edges, half
+        # the map's memory (Params.tiptraj_memory bins; 0: none): a tube does not vanish, its map does (a stretch of
+        # a long tube out of focus for some bins: of the px of long traces off the map, most were on it within the 40
+        # bins before, in the grain's frame). Routes, and a body's support and gaps, are read on the larger of this
+        # bin's map and the remembered one, which fades by 1 / memory a bin; a tip's own evidence (map ends, the band
+        # ahead of it and beyond it) stays this bin's.
+        self.memory, self.mem = int(memory), None
         # guide (a first reading of this grain, second pass): {bin: body (n, 2), grain frame} of the bins it chose a
         # candidate at; adds its tip, points along the map beyond it, and a corridor along its body
         self.guide = guide
@@ -353,6 +359,11 @@ class _Track:
         gx, gy = cx - (ix - H) - 0.5, cy - (iy - H) - 0.5
         to_grain = np.array([ix - H + 0.5 - self.drift[b][0], iy - H + 0.5 - self.drift[b][1]])
         Pc = _crop(P, ix, iy, H).astype(np.float32) / 250.0
+        Pf = Pc   # the map routes and bodies are read on (the crop follows the grain: a pixel is a place on its frame)
+        if self.memory > 0:
+            if self.mem is not None:
+                Pf = np.maximum(Pc, self.mem - 1.0 / self.memory)
+            self.mem = Pf
         Dt = _crop(Dfull, ix, iy, H).astype(np.float32) / 250.0 if Dfull is not None else None
         rg = np.hypot(jj - gx, ii - gy)
         cand, src = [], []
@@ -402,7 +413,7 @@ class _Track:
                 for e in _extension(Pc, q, u / nu):
                     guided.append(e)
                     guided_src.append(7)
-        passable = cv2.dilate((Pc >= P_LO).astype(np.uint8),
+        passable = cv2.dilate((Pf >= P_LO).astype(np.uint8),
                               cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * DIL + 1, 2 * DIL + 1))) > 0
         passable |= rg <= r + RIM_ZONE
         if lane_line is not None and len(lane_line) >= 2:  # the guide's route, through gaps in this bin's map
@@ -418,7 +429,7 @@ class _Track:
         if not len(ring):
             self.bins[b] = {"n": 0}
             return
-        mcp = MCP_Geometric(np.where(passable, 1.0 / (Pc + EPS), np.inf), fully_connected=True)
+        mcp = MCP_Geometric(np.where(passable, 1.0 / (Pf + EPS), np.inf), fully_connected=True)
         cum, _ = mcp.find_costs([tuple(q) for q in ring])
         valid = np.isfinite(cum) & (Pc >= 0.5) & (rg >= r + 4)
         if valid.any():
@@ -481,7 +492,7 @@ class _Track:
             theta = math.atan2(line[k3][1] - gy, line[k3][0] - gx)
             edge = float(self.edges[int(round(math.degrees(theta) % 360 / 5.0)) % 72])
             li = np.clip(np.round(line).astype(int), 0, S - 1)
-            pv = Pc[li[:, 1], li[:, 0]]
+            pv = Pf[li[:, 1], li[:, 0]]
             rad = np.hypot(line[:, 0] - gx, line[:, 1] - gy)
             far = rad > r + 3
             if far.any():
@@ -580,6 +591,15 @@ class _Forward:
         self.rs, self.nb, self.w, self.det_scale = rs, nb, w, det_scale
         self.w_hold, self.w_reacq = w.get("w_hold", 0.3), w.get("w_reacq", 0.5)
         self.cN, self.cH, self.hold, self.prev, self.back, self.L = 0.0, np.inf, None, None, {}, {}
+        # catch-up (w["catchup"]; off in the settings shipped up to 0.10.0): the speed limit is the TUBE's, counted
+        # from its germination, not the reading's from one bin to the next. A reading that has fallen behind its tube
+        # (it followed stale candidates, or sat on the tube's first px) may step on to a longer candidate of the same
+        # tube at once, at ``w_jump``, if a tube of that age can be that long: L <= L at germination + v_age x age.
+        # Each chain carries its germination (bin, length), taken from its best predecessor as the held state is.
+        self.catch = bool(w.get("catchup", 0))
+        self.v_age, self.w_jump = float(w.get("v_age", w["vmax"])), float(w.get("w_jump", self.w_reacq))
+        self.pon = self.pL0 = None   # the previous bin's chains: germination bin and length
+        self.hon, self.hL0 = 0, 0.0  # the held chain's
 
     def push(self, b: int, B: dict, bins: dict[int, dict]) -> None:
         w, w_hold = self.w, self.w_hold
@@ -589,6 +609,7 @@ class _Forward:
                 j = int(np.argmin(prev[1]))
                 if prev[1][j] + w_hold < cH + w_hold:
                     cH, hold = prev[1][j] + w_hold, (prev[0], j, float(prev[2][j]))
+                    self.hon, self.hL0 = int(self.pon[j]), float(self.pL0[j])
                 else:
                     cH += w_hold
                 prev = (prev[0], prev[1] + w_hold, prev[2])
@@ -603,27 +624,31 @@ class _Forward:
         best = self.cN + np.where(L <= w.get("l0_max", 1e9), w["w_on"] + w.get("w_l0", 1e3) * np.maximum(0.0, L - w["l0"]) / 10.0,
                                   np.inf)
         code = np.full(n, -1)
+        on, L0 = np.full(n, b), L.copy()
         if prev is not None and B["pairs_with"] == prev[0] and len(B["pairs"]):
             pb, pc, pL = prev
             pr = B["pairs"]
             j, k = pr[:, 0].astype(int), pr[:, 1].astype(int)
             dL = L[k] - pL[j]
-            ok = ((dL >= -w["shrink"]) & (dL <= w["vmax"] * (b - pb)) & np.isfinite(pc[j])
-                  & (pr[:, 2] <= w["cap_tip"]) & (pr[:, 3] <= w["cap_share"]))
+            fast = dL > w["vmax"] * (b - pb)
+            ok = ((dL >= -w["shrink"]) & np.isfinite(pc[j]) & (pr[:, 2] <= w["cap_tip"]) & (pr[:, 3] <= w["cap_share"])
+                  & (~fast | (self.catch & (L[k] <= self.pL0[j] + self.v_age * (b - self.pon[j])))))
             if ok.any():
-                j, k, dL, pr = j[ok], k[ok], dL[ok], pr[ok]
+                j, k, dL, pr, fast = j[ok], k[ok], dL[ok], pr[ok], fast[ok]
                 T = (pc[j] + w["w_shrink"] * np.maximum(0.0, -dL) + w["w_cons"] * np.maximum(0.0, pr[:, 2] - 1.5)
-                     + w["w_share"] * np.maximum(0.0, pr[:, 3] - 1.5))
+                     + w["w_share"] * np.maximum(0.0, pr[:, 3] - 1.5) + self.w_jump * fast)
                 o = np.lexsort((T, k))
                 first = np.ones(len(o), bool)
                 first[1:] = k[o][1:] != k[o][:-1]
                 kk, tt, jj = k[o][first], T[o][first], j[o][first]
                 better = tt < best[kk]
                 best[kk[better]], code[kk[better]] = tt[better], jj[better]
+                on[kk[better]], L0[kk[better]] = self.pon[jj[better]], self.pL0[jj[better]]
         if np.isfinite(cH) and hold is not None:
             hb, hj, hL = hold
             dL = L - hL
-            ok = (dL >= -w["shrink"]) & (dL <= w["vmax"] * (b - hb))
+            ok = (dL >= -w["shrink"]) & ((dL <= w["vmax"] * (b - hb))
+                                         | (self.catch & (L <= self.hL0 + self.v_age * (b - self.hon))))
             if ok.any():
                 tip_h, body_h = bins[hb]["tips"][hj], bins[hb]["bodies"][hj]
                 cat = np.concatenate(B["bodies"])
@@ -635,13 +660,16 @@ class _Forward:
                              + w["w_shrink"] * np.maximum(0.0, -dL) + w["w_cons"] * np.maximum(0.0, d - 1.5), np.inf)
                 better = T < best
                 best[better], code[better] = T[better], -3
+                on[better], L0[better] = self.hon, self.hL0
         hold_here, cH_new = hold, cH + w_hold
         if prev is not None and np.isfinite(prev[1]).any():
             j = int(np.argmin(prev[1]))
             if prev[1][j] + w_hold < cH_new:
                 cH_new, hold_here = prev[1][j] + w_hold, (prev[0], j, float(prev[2][j]))
+                self.hon, self.hL0 = int(self.pon[j]), float(self.pL0[j])
         self.back[b] = (code, hold)
         self.prev = (b, best + U, L)
+        self.pon, self.pL0 = on, L0
         self.cH, self.hold = cH_new, hold_here
 
     def seeds(self, bins: dict[int, dict], m: int, apart: float) -> list[np.ndarray]:
@@ -776,7 +804,7 @@ def weights(p) -> dict:
 
 
 def candidates(renderer: Renderer, prob: Renderer, det: DetMaps, meta: dict, grain: dict, drift: np.ndarray,
-               half: int, guide: dict | None = None) -> dict[int, dict]:
+               half: int, guide: dict | None = None, memory: int = 0) -> dict[int, dict]:
     """Every bin's candidates for one grain (``_Track``) where the grain is then (census + ``drift``)."""
     from .analyze import exit_edge
     rs, nb = int(meta.get("ref_start", 0)), int(meta["n_bins"])
@@ -784,14 +812,14 @@ def candidates(renderer: Renderer, prob: Renderer, det: DetMaps, meta: dict, gra
     cx, cy = gx + drift[rs][0], gy + drift[rs][1]
     early = np.mean([np.nan_to_num(renderer.crop(k, cx, cy, 64)) for k in range(rs, rs + 3)], axis=0)
     edges = np.array([exit_edge(early, 63.5, gr, math.radians(5.0 * k)) for k in range(72)])
-    tr = _Track(gx, gy, gr, drift, edges, half, guide)
+    tr = _Track(gx, gy, gr, drift, edges, half, guide, memory)
     for b in range(rs, nb):
         tr.step(b, prob.bins[b], det.tip(b))
     return tr.bins
 
 
 def track_gated(renderer: Renderer, prob: Renderer, det: DetMaps, meta: dict, grain: dict, drift: np.ndarray,
-                half: int, w: dict, det_scale: float, gate: float) -> tuple[dict[int, dict], np.ndarray, np.ndarray]:
+                half: int, w: dict, det_scale: float, gate: float, memory: int = 0) -> tuple[dict[int, dict], np.ndarray, np.ndarray]:
     """``candidates`` and ``viterbi`` in one pass over the bins: each bin's candidates also hold the detector peaks
     and map ends within ``gate`` px of the tips of the best chains up to the bin before (``_Forward.seeds``). The
     window's strongest peaks alone starve a long tube late in a crowded field: its tip is one of a hundred."""
@@ -801,7 +829,7 @@ def track_gated(renderer: Renderer, prob: Renderer, det: DetMaps, meta: dict, gr
     cx, cy = gx + drift[rs][0], gy + drift[rs][1]
     early = np.mean([np.nan_to_num(renderer.crop(k, cx, cy, 64)) for k in range(rs, rs + 3)], axis=0)
     edges = np.array([exit_edge(early, 63.5, gr, math.radians(5.0 * k)) for k in range(72)])
-    tr = _Track(gx, gy, gr, drift, edges, half)
+    tr = _Track(gx, gy, gr, drift, edges, half, memory=memory)
     fw = _Forward(rs, nb, w, det_scale)
     for b in range(rs, nb):
         tr.step(b, prob.bins[b], det.tip(b), fw.seeds(tr.bins, GATE_SEEDS, GATE_APART), gate)
@@ -821,15 +849,16 @@ def read(res: dict, renderer: Renderer, prob: Renderer, meta: dict, grain: dict,
     half = int(p.tiptraj_half)
     scale = det_scale if w.get("det_norm") else 1.0
     gate = float(getattr(p, "tiptraj_gate", 0.0) or 0.0)
+    memory = int(getattr(p, "tiptraj_memory", 0) or 0)
     if gate > 0:
-        bins, choice, L = track_gated(renderer, prob, det, meta, grain, drift, half, w, scale, gate)
+        bins, choice, L = track_gated(renderer, prob, det, meta, grain, drift, half, w, scale, gate, memory)
     else:
-        bins = candidates(renderer, prob, det, meta, grain, drift, half)
+        bins = candidates(renderer, prob, det, meta, grain, drift, half, memory=memory)
         choice, L = viterbi(bins, rs, nb, w, scale)
     if getattr(p, "tiptraj_guided", False) and (choice >= 0).any():
         # second pass: the first reading's tube followed along the map (its tip, points beyond it, its corridor)
         guide = {rs + i: bins[rs + i]["bodies"][k] for i, k in enumerate(choice) if k >= 0}
-        bins = candidates(renderer, prob, det, meta, grain, drift, half, guide)
+        bins = candidates(renderer, prob, det, meta, grain, drift, half, guide, memory)
         choice, L = viterbi(bins, rs, nb, w, scale)
     frames = [b * fpb + fpb // 2 for b in range(rs, nb)]
     out = {k: v for k, v in res.items() if k not in ("path_by_bin", "bend", "tip", "exit_xy", "path_length_px",

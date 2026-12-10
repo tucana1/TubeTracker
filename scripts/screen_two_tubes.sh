@@ -5,7 +5,7 @@
 # labelled movies (no grain known to have two tubes) it flags 13 of 293 grains, 11 of them wrongly.
 set -e
 cd "$(dirname "$0")/.."
-RUN=${1:?the movie's run folder, e.g. runs/sparsetrack/WT-HZ-10-7-26}
+RUN=${1:?give the run folder of the movie, e.g. runs/sparsetrack/WT-HZ-10-7-26}
 NAME=$(basename "$RUN")
 PY=.venv/bin/python
 nice -n 10 $PY -m prototypes.multi_tube.run_real --cache "$RUN/cache"
