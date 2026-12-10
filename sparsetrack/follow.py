@@ -28,6 +28,9 @@ STRIDE = 2           # bins a step
 THR = 0.3            # an answer weaker than this: the tube is left as it was
 WIDEN = 1.0          # px of reach added per bin the tube has not grown
 REACH = (10.0, 12.0, 90.0)   # px a bin, px more, and the most
+SNAP = "across"      # how the point the body is found again from is put on the tube: "across" the tube only, or
+                     # anywhere in a "window" of 13 px (until 10 Dec 2026: it then also moved along the tube, forward
+                     # or back, in half the steps, which left kinks in the body)
 _NETS: dict = {}
 
 
@@ -69,6 +72,45 @@ def answer(net, x: np.ndarray, old: np.ndarray) -> tuple[np.ndarray, np.ndarray]
     with torch.no_grad():
         y = torch.sigmoid(net(torch.from_numpy(inp)[None].to(next(net.parameters()).device)))[0].cpu().numpy()
     return y[0], y[1]
+
+
+def anchor(bd: np.ndarray, old: np.ndarray, ia: int, mode: str | None = None, reach: int = 6) -> tuple[int, int]:
+    """(row, column) the body is found again from: point ``ia`` of the earlier body ``old`` (crop coordinates), moved
+    onto the tube where the body map ``bd`` shows it within ``reach`` px (at least 0.3). "across": along the body's
+    normal only, to the middle of the run of the map round its maximum there (the nearest of equal maxima), so the
+    anchor stays where it is along the tube; "window": to the map's maximum in the square window."""
+    ay, ax = int(round(old[ia][1])), int(round(old[ia][0]))
+    if ia <= 0:
+        return ay, ax
+    h, w = bd.shape
+    if (mode or SNAP) == "window":
+        win = bd[max(ay - reach, 0):ay + reach + 1, max(ax - reach, 0):ax + reach + 1]
+        wy, wx = np.unravel_index(int(np.argmax(win)), win.shape)
+        return (max(ay - reach, 0) + wy, max(ax - reach, 0) + wx) if win[wy, wx] >= 0.3 else (ay, ax)
+    u = old[min(ia + 3, len(old) - 1)] - old[max(ia - 3, 0)]
+    n = float(np.hypot(*u))
+    if n < 1e-6:
+        return ay, ax
+    nx, ny = -u[1] / n, u[0] / n
+    ks = np.arange(-reach, reach + 1)
+    xs = np.round(old[ia][0] + ks * nx).astype(int)
+    ys = np.round(old[ia][1] + ks * ny).astype(int)
+    inside = (xs >= 0) & (xs < w) & (ys >= 0) & (ys < h)
+    v = np.where(inside, bd[np.clip(ys, 0, h - 1), np.clip(xs, 0, w - 1)], -1.0)
+    top = float(v.max())
+    if top < 0.3:
+        return ay, ax
+    best = np.flatnonzero(v >= top - 1e-6)
+    k = int(best[np.argmin(np.abs(ks[best]))])
+    lo = hi = k
+    while lo > 0 and v[lo - 1] >= 0.7 * top:
+        lo -= 1
+    while hi < len(ks) - 1 and v[hi + 1] >= 0.7 * top:
+        hi += 1
+    mid = (lo + hi) // 2
+    if (lo + hi) % 2 and abs(ks[mid + 1]) < abs(ks[mid]):  # an even run: the nearer of its two middle points
+        mid += 1
+    return int(ys[mid]), int(xs[mid])
 
 
 def smooth(route: np.ndarray, n: int = 5) -> np.ndarray:
@@ -128,12 +170,7 @@ class Follower:
         ia = int(np.searchsorted(a, max(a[-1] - REFIT, 0.0)))    # the body is found again from here on
         while ia < len(old) - 1 and not (4 <= old[ia][0] <= S - 5 and 4 <= old[ia][1] <= S - 5):
             ia += 1
-        ay, ax = int(round(old[ia][1])), int(round(old[ia][0]))
-        if ia > 0:                                               # the anchor moved onto the tube, if the map shows it
-            win = bd[max(ay - 6, 0):ay + 7, max(ax - 6, 0):ax + 7]
-            wy, wx = np.unravel_index(int(np.argmax(win)), win.shape)
-            if win[wy, wx] >= 0.3:
-                ay, ax = max(ay - 6, 0) + wy, max(ax - 6, 0) + wx
+        ay, ax = anchor(bd, old, ia)                             # moved onto the tube, if the map shows it near
         mcp = MCP_Geometric(1.0 / (bd.astype(np.float64) + 0.05))
         mcp.find_costs([(ay, ax)], [(y, x)])
         route = smooth(_resample(np.array(mcp.traceback((y, x)), float)[:, ::-1], 2.0)[0])
@@ -173,7 +210,10 @@ class Follower:
             b, n = nb_, n + 1
             bins.append(b); px.append(L); strength.append(v); tips.append(body[-1] - drift[b])
             if routes_every and (n % routes_every == 0 or b >= end_bin):
-                routes[b] = (_resample(body, 3.0)[0] - drift[b]).astype(np.float32)
+                # smoothed as ``measure`` reads it: the pieces found again at each step join with small kinks, and the
+                # route is drawn cut to the length (a kinked one would end short of the tip)
+                kept = smooth(_resample(body, 2.0)[0], 7) if len(body) >= 2 else body
+                routes[b] = (kept - drift[b]).astype(np.float32)
         return {"bins": np.array(bins, int), "px": np.array(px, float), "strength": np.array(strength, float),
                 "tips": np.array(tips, float).reshape(-1, 2), "routes": routes}
 

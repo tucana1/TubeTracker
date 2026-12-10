@@ -304,6 +304,7 @@ def val(movie: str, name: str) -> None:
 
 
 # ---------------------------------------------------------------- trace to trace, free
+SNAP = "window"   # how the anchor is put on the tube (sparsetrack.follow.anchor); --snap across: the shipped rule
 REFIT = 70.0     # px of the body before its end that are found again at every step (a tube swings; its body must follow)
 
 
@@ -350,12 +351,8 @@ def step(net, mv: Movie3, b: int, body: np.ndarray, L: float, thr: float, reach:
     ia = int(np.searchsorted(a, max(a[-1] - REFIT, 0.0)))    # the body is found again from here on
     while ia < len(old) - 1 and not (4 <= old[ia][0] <= S - 5 and 4 <= old[ia][1] <= S - 5):
         ia += 1
-    ay, ax = int(round(old[ia][1])), int(round(old[ia][0]))
-    if ia > 0:                                               # the anchor moved onto the tube, if the map shows it near
-        win = bd[max(ay - 6, 0):ay + 7, max(ax - 6, 0):ax + 7]
-        wy, wx = np.unravel_index(int(np.argmax(win)), win.shape)
-        if win[wy, wx] >= 0.3:
-            ay, ax = max(ay - 6, 0) + wy, max(ax - 6, 0) + wx
+    from sparsetrack.follow import anchor                    # the shipped rule (--snap window: as until 10 Dec 2026)
+    ay, ax = anchor(bd, old, ia, SNAP)                       # moved onto the tube, if the map shows it near
     mcp = MCP_Geometric(1.0 / (bd.astype(np.float64) + 0.05))
     mcp.find_costs([(ay, ax)], [(y, x)])
     route = smooth(tiptraj._resample(np.array(mcp.traceback((y, x)), float)[:, ::-1], 2.0)[0])
@@ -491,7 +488,7 @@ def auto(movie: str, name: str, stride: int, thr: float, widen: float, start_px:
                 f"the follower from the reader's young tube {int((np.abs(A[sel, 2]) <= tol[sel]).sum())}, the longer of the two "
                 f"{int((np.abs(A[sel, 3]) <= tol[sel]).sum())}, either {int(((np.abs(A[sel, 1]) <= tol[sel]) | (np.abs(A[sel, 2]) <= tol[sel])).sum())}"
                 f" | median error: reader {np.median(A[sel, 1]):+.0f}, follower {np.median(A[sel, 2]):+.0f} px", flush=True)
-    tag = f"auto_{movie}_{name}_s{stride}" + ("_relay" if relay else "")
+    tag = f"auto_{movie}_{name}_s{stride}" + ("_relay" if relay else "") + ("" if SNAP == "window" else f"_{SNAP}")
     (OUT / f"{tag}.json").write_text(json.dumps(series))
     import pickle
     (OUT / f"{tag}.bodies.pkl").write_bytes(pickle.dumps(bodies))   # a guide for the reader
@@ -513,8 +510,10 @@ if __name__ == "__main__":
     ap.add_argument("--thr", type=float, default=0.3)
     ap.add_argument("--v2", action="store_true", help="training: more long gaps, tubes that swing more, defocus")
     ap.add_argument("--widen", type=float, default=0.0, help="run: px of reach added per bin without growth (to 90 px)")
+    ap.add_argument("--snap", default="window", choices=("window", "across"), help="run, auto: the anchor's rule")
     ap.add_argument("--relay", action="store_true", help="auto: carry on from the reader's tube wherever it has got further")
     a = ap.parse_args()
+    globals()["SNAP"] = a.snap
     if a.cmd == "build":
         for m in a.movies:
             build(m)

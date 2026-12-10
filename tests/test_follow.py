@@ -74,6 +74,22 @@ def test_the_earlier_body_is_given_as_a_line_and_a_spot_at_its_end():
     assert follow.measure(line) == pytest.approx(40.0, abs=0.01) and follow.measure(line[:1]) == 0.0
 
 
+def test_the_body_is_found_again_from_a_point_moved_across_the_tube_not_along_it():
+    from sparsetrack import follow
+    bd = np.zeros((40, 40), np.float32)
+    bd[:, 18:23] = 0.9                                         # a tube down the crop, 5 px wide, its middle at x = 20
+    bd[:, 20] = 0.95
+    old = np.stack([np.full(30, 17.0), np.arange(30.0)], 1)    # the earlier body, 3 px to its left
+    assert follow.anchor(bd, old, 15) == (15, 20) and follow.SNAP == "across"
+    bd[9:12, 18:23] = 0.99                                     # stronger a few px back along the tube
+    assert follow.anchor(bd, old, 15) == (15, 20)
+    assert tuple(int(v) for v in follow.anchor(bd, old, 15, "window")) == (9, 18)   # the old rule went there
+    bd[:, 18:23] = 0.9                                         # a flat band: its middle
+    assert follow.anchor(bd, old, 15) == (15, 20)
+    assert follow.anchor(np.zeros((40, 40), np.float32), old, 15) == (15, 17)       # no tube near: left
+    assert follow.anchor(bd, old, 0) == (0, 17)                                     # the body's first point: left
+
+
 def test_a_tube_is_followed_from_a_trace_and_held_where_it_stops(cache):
     F, meta = follower(cache)
     r = F.run(14, start(14), tube_len(14), 42, np.zeros((N + 1, 2)), routes_every=3)
