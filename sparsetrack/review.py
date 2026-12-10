@@ -315,10 +315,49 @@ def reviewed_curve(model_px, fv: int | None, anchors: list[tuple[int, float]], w
     return np.maximum.accumulate(np.maximum(out, 0.0))
 
 
+def carried_segments(doc: dict, gid: str) -> list[dict]:
+    """The stretches of a grain's tube that were followed on from a trace a person corrected (``doc["carried"]``,
+    written by the app: sparsetrack/follow.py from that trace to the next thing a person said, or the end), those
+    that still stand: the trace is still a person's full trace of the same length. Each {"from_bin", "from_px",
+    "to_bin" (the next bin a person answered, or the number of bins), "bins", "px", "routes" {bin: route}}."""
+    lab = doc.get("labels", {}).get(gid) or {}
+    saved = lab.get("traces") or {}
+    human = sorted(int(k) for k, t in saved.items() if t.get("review_origin") == "human")
+    out = []
+    for seg in (doc.get("carried") or {}).get(gid) or []:
+        t = saved.get(str(seg["from_bin"])) or {}
+        if (t.get("review_origin") != "human" or t.get("state") != "full"
+                or abs(float(t.get("length_px") or 0.0) - float(seg["from_px"])) > 0.05 or not seg.get("bins")):
+            continue
+        nxt = next((b for b in human if b > seg["from_bin"]), int(doc["n_bins"]))
+        out.append({**seg, "to_bin": nxt})
+    return sorted(out, key=lambda q: q["from_bin"])
+
+
+def with_carried(px: np.ndarray, segments: list[dict], anchors: list[tuple[int, float]]) -> np.ndarray:
+    """A reviewed curve with the followed stretches put in: between a corrected trace and the next bin a person
+    answered, the follower's lengths from that trace (never under its length, never over the next checked one).
+    From a person's trace to the grain's next one the follower was within tolerance 131 times of 202, the curve
+    without it 115 (four movies, each followed by a network that never saw it; 10 Dec 2026)."""
+    out = np.asarray(px, float).copy()
+    for seg in segments:
+        lo, hi = int(seg["from_bin"]), min(int(seg["to_bin"]), len(out))
+        if hi - lo < 2:
+            continue
+        b = np.arange(lo + 1, hi)
+        top = min((L for k, L in anchors if k == seg["to_bin"]), default=np.inf)
+        top = max(top, float(seg["from_px"]))
+        out[b] = np.clip(np.interp(b, seg["bins"], seg["px"], left=float(seg["from_px"])), float(seg["from_px"]), top)
+        if not np.isfinite(top):                       # to the end: nothing after it reads shorter
+            out[hi:] = np.maximum(out[hi:], out[hi - 1])
+    return np.maximum.accumulate(out)
+
+
 def reviewed_series(doc: dict, gid: str, model_res: dict | None) -> dict | None:
     """One germinated grain after review: ``px``, its length at every bin (``reviewed_curve`` through the lengths a
-    person checked, cut at a burst: nothing is measured after it), ``anchors`` [(bin, px)] and ``burst`` (bin or
-    None). None for a grain that is excluded or did not germinate."""
+    person checked, the stretches followed on from a corrected trace put in (``with_carried``), cut at a burst:
+    nothing is measured after it), ``anchors`` [(bin, px)] and ``burst`` (bin or None). None for a grain that is
+    excluded or did not germinate."""
     fpb, nb = int(doc["frames_per_bin"]), int(doc["n_bins"])
     lab = doc.get("labels", {}).get(gid) or {}
     on = lab.get("onset") or {}
@@ -331,8 +370,11 @@ def reviewed_series(doc: dict, gid: str, model_res: dict | None) -> dict | None:
                for t in checked if t["state"] in ("full", "partial", "no_tube")]
     burst = next((t["bin"] for t in checked if t["state"] == "burst"), None)
     px = lengths_by_bin(model_res, fpb, nb) if model_res else np.zeros(nb)  # by bin, from bin 0
-    return {"px": reviewed_curve(px, on.get("first_visible_bin") or 0, anchors)[:burst], "anchors": anchors,
-            "burst": burst}
+    out = reviewed_curve(px, on.get("first_visible_bin") or 0, anchors)
+    segments = carried_segments(doc, gid)
+    if segments:
+        out = with_carried(out, segments, anchors)
+    return {"px": out[:burst], "anchors": anchors, "burst": burst}
 
 
 def write_reviewed_growth(doc: dict, pred: dict, out: Path, um: float | None, spf: float | None) -> int:

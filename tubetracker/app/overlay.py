@@ -114,9 +114,15 @@ def route_at(g: dict, b: int) -> tuple[list, bool]:
     where it ended on it. Farther, the model's own route at ``b``, which follows the tube's sway and turns, carried on
     along the person's route (the first at or after ``b``, else the last) where the tube is longer than the model's
     route reaches; but the person's route as near where the model had read no tube by ``b`` (its route is then that
-    of a tube it saw later) or its route cannot be carried on to the tube's length. (Until 3 Oct 2026 a person's route
+    of a tube it saw later) or its route cannot be carried on to the tube's length. Between a trace a person corrected
+    and the next bin they answered, where the tube was followed on from that trace (``g["carried"]``), the follower's
+    route: the first kept at or after ``b``. (Until 3 Oct 2026 a person's route
     was drawn at every bin; at the same lengths, tips on the model's per-bin route were in tolerance more often:
     prototypes/review_curve/routes.py.)"""
+    for seg in g.get("carried") or []:  # followed on from a trace a person corrected: the follower's route then
+        if seg["from"] < b < seg["to"] and seg["bins"]:
+            k = next((k for k in seg["bins"] if k >= b), seg["bins"][-1])
+            return seg["routes"][k], False
     model = model_route(g, b)
     drawn = [t for t in g.get("human") or [] if t.get("pts")]
     if not drawn:

@@ -32,7 +32,7 @@ from pathlib import Path
 import numpy as np
 
 from sparsetrack.bench.server import EXCLUDE_REASONS, Bench, trace_bins
-from sparsetrack.review import asked_bins, prefill
+from sparsetrack.review import asked_bins, carried_segments, prefill
 
 from .model import RunData
 from .overlay import MIN_TUBE_PX, project, to_length
@@ -59,7 +59,16 @@ class ReviewError(ValueError):
 class Reviewer:
     """Corrections for one analysed movie."""
 
-    def __init__(self, data: RunData, annotator: str = ANNOTATOR):
+    def __init__(self, data: RunData, annotator: str = ANNOTATOR, follow_on: bool = False):
+        """``follow_on``: after a person sets a tube's tip or draws it, the tube is followed on from there in the
+        background (``carry``); ``on_carried(gid, message)`` is then called from that thread."""
+        self.follow_on = follow_on
+        self.on_carried = None
+        self.carry_error: str | None = None
+        self._carry_gen: dict[str, int] = {}
+        self._carry_lock = threading.Lock()  # one tube followed at a time
+        self._carry_threads: list[threading.Thread] = []
+        self._follower = None
         self.data = data
         self.folder = data.folder
         self.annotator = annotator
@@ -150,13 +159,89 @@ class Reviewer:
         with self.lock:
             self._remember(gid, action)
             try:
-                return {"gid": gid, "message": handlers[action](gid, **kw)}
+                out = {"gid": gid, "message": handlers[action](gid, **kw)}
             except ReviewError:
                 self._undo.pop()
                 raise
             except (KeyError, ValueError, TypeError) as exc:
                 self._undo.pop()
                 raise ReviewError(str(exc)) from exc
+            self._carry_gen[gid] = self._carry_gen.get(gid, 0) + 1  # a tube being followed for an older answer: dropped
+        if self.follow_on and action in ("tip", "path") and self.carry(gid, int(kw["b"])):
+            out["following"] = True
+        return out
+
+    # ---- a corrected tube followed on ----------------------------------------------------------
+    def carry(self, gid: str, b: int, background: bool = True) -> bool:
+        """Follow the tube on from the full trace a person made at bin ``b`` to the next bin a person answered (or
+        the end), with ``sparsetrack.follow``; the lengths and routes are kept in the labels file
+        (``doc["carried"]``) and shown from then on (``sparsetrack.review.with_carried``, ``overlay.route_at``).
+        False if there is nothing to follow from, or no follower (it needs torch and its network)."""
+        try:
+            import torch  # noqa: F401 - the optional "cnn" extra
+            from sparsetrack import follow
+        except ImportError:
+            return False
+        t = ((self.bench.doc["labels"].get(gid) or {}).get("traces") or {}).get(str(int(b))) or {}
+        if (not follow.MODEL.exists() or t.get("state") != "full" or t.get("review_origin") != "human"
+                or len(t.get("path_xy_ref") or []) < 2):
+            return False
+        gen = self._carry_gen.get(gid, 0)
+        if not background:
+            self._carry_run(gid, int(b), gen)
+            return True
+        th = threading.Thread(target=self._carry_run, args=(gid, int(b), gen), name=f"follow:{gid}", daemon=True)
+        self._carry_threads = [q for q in self._carry_threads if q.is_alive()] + [th]
+        th.start()
+        return True
+
+    def carrying(self) -> bool:
+        return any(q.is_alive() for q in self._carry_threads)
+
+    def _carry_run(self, gid: str, b: int, gen: int) -> None:
+        stale = lambda: self._carry_gen.get(gid, 0) != gen
+        try:
+            from sparsetrack import follow, stack
+            from sparsetrack.render import Renderer
+            with self._carry_lock:
+                if stale():
+                    return
+                with self.lock:
+                    doc = self.bench.doc
+                    saved = (doc["labels"].get(gid) or {}).get("traces") or {}
+                    t = copy.deepcopy(saved[str(b)])
+                    later = sorted(int(k) for k, q in saved.items() if int(k) > b and q.get("review_origin") == "human")
+                    end = later[0] if later else self.data.n_bins - 1
+                    drift = self.follow_offsets()[gid]
+                if self._follower is None:  # its own renderer: the window's is in use
+                    bins, meta = stack.load(self.folder.cache)
+                    self._follower = follow.Follower(Renderer(bins, meta), meta)
+                drift = np.vstack([drift, drift[-1:]])
+                r = self._follower.run(b, t["path_xy_ref"], float(t["length_px"]), end, drift, cancel=stale,
+                                       routes_every=follow.ROUTES_EVERY)
+            if stale() or not len(r["bins"]):
+                return
+            seg = {"from_bin": b, "from_px": float(t["length_px"]), "bins": [int(k) for k in r["bins"]],
+                   "px": [round(float(v), 2) for v in r["px"]],
+                   "routes": {str(k): np.round(v, 1).tolist() for k, v in r["routes"].items()},
+                   "model": follow.MODEL.name, "made": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            with self.lock, self.bench.lock:
+                now = ((doc["labels"].get(gid) or {}).get("traces") or {}).get(str(b)) or {}
+                if stale() or now.get("length_px") != t["length_px"] or now.get("review_origin") != "human":
+                    return
+                keep = [{k: v for k, v in q.items() if k != "to_bin"} for q in carried_segments(doc, gid)
+                        if q["from_bin"] != b]
+                doc.setdefault("carried", {})[gid] = keep + [seg]
+                self.bench.save("carry", {"grain": gid, "from_bin": b, "to_bin": end, "px": seg["px"][-1]})
+            d = self.data
+            grew = seg["px"][-1] - seg["from_px"]
+            msg = (f"{gid}: tube followed on from {d.when(d.frame(b))}: {d.length_words(seg['px'][-1])} at "
+                   f"{d.when(d.frame(seg['bins'][-1]))}" if grew > 0.5 else
+                   f"{gid}: followed on from {d.when(d.frame(b))}: the tube was not seen to grow further")
+            if self.on_carried:
+                self.on_carried(gid, msg)
+        except Exception as exc:  # noqa: BLE001 - the correction itself is saved; following on is extra
+            self.carry_error = f"{type(exc).__name__}: {exc}"
 
     # ---- the answers ---------------------------------------------------------------------------
     def confirm(self, gid: str) -> str:
@@ -278,6 +363,7 @@ class Reviewer:
             mg = (model.get("grains") or {}).get(gid) or {}
             doc["grains"][gid]["excluded"] = bool(mg.get("excluded", False))
             doc["grains"][gid]["exclude_reason"] = mg.get("exclude_reason")
+            (doc.get("carried") or {}).pop(gid, None)
             self.bench.save("revert", {"grain": gid, "by": self.annotator})
         return f"{gid}: back to the model's answers"
 
@@ -286,6 +372,7 @@ class Reviewer:
             if not self._undo:
                 raise ReviewError("Nothing to undo.")
             gid, action, label, grain = self._undo.pop()
+            self._carry_gen[gid] = self._carry_gen.get(gid, 0) + 1
             doc = self.bench.doc
             with self.bench.lock:
                 if label is None:

@@ -194,3 +194,104 @@ def test_confirm_does_not_count_a_grain_the_model_could_not_read(tmp_path):
     r.act("g002", "no_onset")  # a person who says it is a grain that never germinated is believed
     r.act("g002", "confirm")
     assert r.data.grain("g002")["status"] == "no_emergence_by_end"
+
+
+# ---- a corrected tube followed on ------------------------------------------------------------------------------
+class FakeFollower:
+    """Stands in for sparsetrack.follow.Follower: from the trace it is given, the tube grows 1 px a bin along +x."""
+    runs: list = []
+
+    def __init__(self, renderer, meta, net=None):
+        self.first, self.last = 9, int(meta["n_bins"]) - 2
+
+    def run(self, start_bin, path, L, end_bin, drift, cancel=None, routes_every=0, **kw):
+        import numpy as np
+        FakeFollower.runs.append((start_bin, end_bin, float(L)))
+        end_bin = min(int(end_bin), self.last)
+        bins = np.arange(start_bin + 2, end_bin + 1, 2)
+        px = L + (bins - start_bin)
+        own = np.asarray(path, float) - drift[start_bin]
+        routes = {int(b): np.vstack([own, own[-1] + [float(b - start_bin), 0.0]]) for b in bins[::2]}
+        return {"bins": bins, "px": px, "strength": np.ones(len(bins)), "routes": routes,
+                "tips": np.array([own[-1] + [float(b - start_bin), 0.0] for b in bins])}
+
+
+@pytest.fixture
+def following(reviewer, monkeypatch):
+    pytest.importorskip("torch")
+    from sparsetrack import follow
+    FakeFollower.runs = []
+    monkeypatch.setattr(follow, "Follower", FakeFollower)
+    reviewer.follow_on = True
+    said = []
+    reviewer.on_carried = lambda gid, msg: said.append((gid, msg))
+    return reviewer, said
+
+
+def wait_for(reviewer):
+    for th in list(reviewer._carry_threads):
+        th.join(20.0)
+    assert not reviewer.carrying() and reviewer.carry_error is None
+
+
+def test_a_corrected_tube_is_followed_on_and_the_later_lengths_and_routes_are_the_followers(following):
+    r, said = following
+    d = r.data
+    model = d.grain("g001")["L"]                                        # 2 px a bin from bin 10
+    route, _ = overlay.route_at(d.grain("g001"), 20)
+    tip = overlay.to_length(route, 10.0)[-1]
+    out = r.act("g001", "tip", b=20, x=tip[0], y=tip[1])                # the tube is only 10 px long at bin 20
+    assert out["following"]
+    wait_for(r)
+    assert FakeFollower.runs == [(20, 39, 10.0)] and said and said[0][0] == "g001" and "followed on" in said[0][1]
+    doc = json.loads(r.folder.review_labels.read_text())
+    seg = doc["carried"]["g001"][0]
+    assert seg["from_bin"] == 20 and seg["from_px"] == 10.0 and seg["bins"][0] == 22 and seg["px"][-1] == 28.0
+    g = d.grain("g001")
+    assert g["L"][20] == 10.0 and g["L"][30] == pytest.approx(20.0) and g["L"][38] == pytest.approx(28.0)
+    assert g["L"][39] == pytest.approx(28.0) and model[30] == 42.0 and g["L"][15] <= model[15]
+    assert g["carried"][0]["from"] == 20 and g["carried"][0]["to"] == 40
+    drawn, mine = overlay.route_at(g, 31)                               # the follower's route kept at bin 34
+    assert not mine and drawn[-1] == pytest.approx([tip[0] + 14.0, tip[1]], abs=0.11)
+    assert overlay.tube_at(g, 31)[-1] == pytest.approx([tip[0] + 11.0, tip[1]], abs=0.11)
+    # a later answer ends the stretch; a tube corrected there is followed on from there
+    route, _ = overlay.route_at(g, 30)
+    tip30 = overlay.to_length(route, 16.0)[-1]
+    r.act("g001", "tip", b=30, x=tip30[0], y=tip30[1])
+    wait_for(r)
+    assert FakeFollower.runs[-1] == (30, 39, 16.0)
+    g = d.grain("g001")
+    assert [(q["from"], q["to"]) for q in g["carried"]] == [(20, 30), (30, 40)]
+    assert g["L"][25] == pytest.approx(15.0) and g["L"][29] == pytest.approx(16.0) and g["L"][36] == pytest.approx(22.0)
+    # the export has the same curve
+    out = export_movie(d)
+    rows = {(q["grain"], int(q["bin"])): float(q["length_px"])
+            for q in csv.DictReader(open(r.folder.review_labels.parent / "reviewed_growth.csv"))}
+    assert rows[("g001", 36)] == pytest.approx(22.0) and rows[("g001", 25)] == pytest.approx(15.0)
+    # taking the last correction back: its stretch no longer stands, the first reaches to the end again
+    r.act(None, "undo")
+    g = d.grain("g001")
+    assert [(q["from"], q["to"]) for q in g["carried"]] == [(20, 40)] and g["L"][36] == pytest.approx(26.0)
+    r.act("g001", "revert")
+    g = d.grain("g001")
+    assert "carried" not in g and g["L"] == model
+    assert "g001" not in json.loads(r.folder.review_labels.read_text()).get("carried", {})
+
+
+def test_following_on_is_only_for_tubes_a_person_set_and_never_blocks_a_correction(following, monkeypatch):
+    r, said = following
+    assert "following" not in r.act("g003", "confirm") and "following" not in r.act("g001", "onset", b=12)
+    assert not r.carry("g001", 5) and not r.carry("g002", 20)           # no trace there, never germinated
+    assert FakeFollower.runs == []
+
+    def broken(self, *a, **k):
+        raise RuntimeError("no such cache")
+
+    monkeypatch.setattr(FakeFollower, "run", broken)
+    out = r.act("g001", "path", b=30, points=[[68.0, 50.0], [90.0, 50.0]])
+    for th in list(r._carry_threads):
+        th.join(20.0)
+    assert out["following"] and "no such cache" in r.carry_error and not said
+    assert r.data.grain("g001")["L"][30] == pytest.approx(22.0)         # the correction itself is saved
+    r.follow_on = False
+    assert "following" not in r.act("g001", "path", b=32, points=[[68.0, 50.0], [95.0, 50.0]])

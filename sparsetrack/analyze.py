@@ -273,6 +273,12 @@ class Params:
     # 24 -> 33 of 54, wild type 40 -> 41 of 83, the sparse movie unchanged); "off" = the reader's own (0.9.x)
     young_exit: str = "learned"
     young_exit_model: str | None = None   # the exit network (default exitpoint.MODEL)
+    # germinated tubes carried on by the follower (sparsetrack/follow.py: a tip detector that is told which tube, by
+    # the tube's own earlier body): "relay" = it starts on the reading's own tube at 25 px and goes to the end, and
+    # carries on from the reading's tube wherever that has got further; lengths, tips and drawn routes from there on
+    # are its. "off" = the reading alone (0.10.0)
+    follow: str = "off"
+    follow_model: str | None = None       # the follower network (default follow.MODEL)
     # grains read at once in worker processes (each grain is read on its own: the same results); 0: up to 3 (half
     # the cores). Worker processes import the calling script: a module, or a script whose work is under
     # `if __name__ == "__main__"` (the app and `sparsetrack analyze` use 0)
@@ -1713,6 +1719,10 @@ class _GrainReader:
         if p.tipdet_model and (p.tipdet_onset != "off" or p.tipdet_young):
             from . import tipdet  # after centring: its tips are peaks on the tube, not route points to move
             tipdet.read(res, renderer, meta, p)
+        if p.follow == "relay" and str(res.get("status", "")).startswith("emerged"):
+            from . import follow
+            if Path(p.follow_model or follow.MODEL).exists():
+                res = follow.relay_reading(res, renderer, meta, p, follow.load(p.follow_model or follow.MODEL, "cpu"))
         if prob is not None:
             from . import learned
             learned.drawn_check(res, prob, meta, p)

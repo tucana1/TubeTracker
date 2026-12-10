@@ -367,7 +367,7 @@ def step(net, mv: Movie3, b: int, body: np.ndarray, L: float, thr: float, reach:
 
 
 def follow(net, mv: Movie3, gid: str, b1: int, path: np.ndarray, L: float, b2: int, stride: int, thr: float,
-           widen: float = 0.0, off: np.ndarray | None = None, keep: dict | None = None):
+           widen: float = 0.0, off: np.ndarray | None = None, keep: dict | None = None, relay=None):
     """From a trace at b1 to bin b2: [(bin, length, tip, strength)] at every step, and the body at b2. ``widen``: px
     added to the reach for every bin since the tube last grew (a tip that was hidden at a crossing comes out
     further on), to 90 px in all."""
@@ -377,6 +377,10 @@ def follow(net, mv: Movie3, gid: str, b1: int, path: np.ndarray, L: float, b2: i
     while b < b2:
         nb_ = min(b + stride, b2)
         body = body + off[nb_] - off[b]
+        if relay is not None:                       # another reading of this tube that has got further: carry on from it
+            alt = relay(nb_)
+            if alt is not None and alt[1] > L + max(5.0, 0.1 * alt[1]):
+                body, L, grew = np.asarray(alt[0], float), float(alt[1]), nb_
         L0 = L
         body, L, v = step(net, mv, nb_, body, L, thr, min(10.0 * (nb_ - b) + 12.0 + widen * (b - grew), 90.0))
         if L > L0 + 0.5:
@@ -431,7 +435,7 @@ def run(movie: str, name: str, stride: int, thr: float, widen: float = 0.0, log=
 
 # ---------------------------------------------------------------- no trace given: from the reader's own young tube
 def auto(movie: str, name: str, stride: int, thr: float, widen: float, start_px: float = 25.0, bench: str = "v11",
-         log=print) -> None:
+         relay: bool = False, log=print) -> None:
     """Every scored grain: the follower started on the reader's own tube at the first bin it is ``start_px`` long
     (young tubes are what the reader reads best), run to the movie's end; all the grain's traces scored for the
     reader, for the follower (the reader's lengths before the start), and for the longer of the two at each bin."""
@@ -457,7 +461,14 @@ def auto(movie: str, name: str, stride: int, thr: float, widen: float, start_px:
             drift = tiptraj.drift_per_bin(g, rs, nb + 1)
             path = to_length(turned_path(g, t0, P), float(px[t0])) + drift[rs + t0]
             bodies[gid] = {}
-            hist, _ = follow(net, mv, gid, rs + t0, path, float(px[t0]), mv.hi, stride, thr, widen, off=drift, keep=bodies[gid])
+            def other(b, g=g, px=px, drift=drift):      # the reader's own tube at bin b
+                t = b - rs
+                if not 0 <= t < len(px) or px[t] < start_px:
+                    return None
+                q = turned_path(g, t, P)
+                return (to_length(q, float(px[t])) + drift[b], float(px[t])) if len(q) >= 2 else None
+            hist, _ = follow(net, mv, gid, rs + t0, path, float(px[t0]), mv.hi, stride, thr, widen, off=drift, keep=bodies[gid],
+                             relay=other if relay else None)
             hb = np.array([h[0] for h in hist]) - rs
             hl = np.array([h[1] for h in hist])
             for t in range(t0 + 1, len(px)):
@@ -480,9 +491,10 @@ def auto(movie: str, name: str, stride: int, thr: float, widen: float, start_px:
                 f"the follower from the reader's young tube {int((np.abs(A[sel, 2]) <= tol[sel]).sum())}, the longer of the two "
                 f"{int((np.abs(A[sel, 3]) <= tol[sel]).sum())}, either {int(((np.abs(A[sel, 1]) <= tol[sel]) | (np.abs(A[sel, 2]) <= tol[sel])).sum())}"
                 f" | median error: reader {np.median(A[sel, 1]):+.0f}, follower {np.median(A[sel, 2]):+.0f} px", flush=True)
-    (OUT / f"auto_{movie}_{name}_s{stride}.json").write_text(json.dumps(series))
+    tag = f"auto_{movie}_{name}_s{stride}" + ("_relay" if relay else "")
+    (OUT / f"{tag}.json").write_text(json.dumps(series))
     import pickle
-    (OUT / f"auto_{movie}_{name}_s{stride}.bodies.pkl").write_bytes(pickle.dumps(bodies))   # a guide for the reader
+    (OUT / f"{tag}.bodies.pkl").write_bytes(pickle.dumps(bodies))   # a guide for the reader
     log(f"{time.time() - t0_:.0f} s", flush=True)
 
 
@@ -501,6 +513,7 @@ if __name__ == "__main__":
     ap.add_argument("--thr", type=float, default=0.3)
     ap.add_argument("--v2", action="store_true", help="training: more long gaps, tubes that swing more, defocus")
     ap.add_argument("--widen", type=float, default=0.0, help="run: px of reach added per bin without growth (to 90 px)")
+    ap.add_argument("--relay", action="store_true", help="auto: carry on from the reader's tube wherever it has got further")
     a = ap.parse_args()
     if a.cmd == "build":
         for m in a.movies:
@@ -512,7 +525,7 @@ if __name__ == "__main__":
             val(m, a.name)
     elif a.cmd == "auto":
         for m in a.movies:
-            auto(m, a.name, a.step, a.thr, a.widen)
+            auto(m, a.name, a.step, a.thr, a.widen, relay=a.relay)
     else:
         for m in a.movies:
             run(m, a.name, a.step, a.thr, a.widen)

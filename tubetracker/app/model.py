@@ -23,7 +23,8 @@ import numpy as np
 
 from sparsetrack import report
 from sparsetrack.bench.server import trace_bins
-from sparsetrack.review import changed_trace, human_burst_bin, lengths_by_bin, reviewed_series, trace_confidence
+from sparsetrack.review import (carried_segments, changed_trace, human_burst_bin, lengths_by_bin, reviewed_series,
+                                trace_confidence)
 
 from . import overlay
 from .overlay import EMERGED
@@ -338,6 +339,11 @@ class RunData:
         }
         if L is not s["L"]:
             rec["Lm"] = [_r(v) for v in s["L"]]
+            carried = [{"from": q["from_bin"], "to": q["to_bin"], "bins": sorted(int(k) for k in q.get("routes") or {}),
+                        "routes": {int(k): v for k, v in (q.get("routes") or {}).items()}}
+                       for q in carried_segments(self.doc, gid)]
+            if carried:
+                rec["carried"] = carried
         rec["check"] = self.reasons(rec, s)
         rec["done"] = review["state"] != "model"
         return rec

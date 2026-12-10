@@ -399,7 +399,8 @@ class MainFrame(wx.Frame):
             self.folder = folder
             self.data = RunData(folder)
             self.frames = FrameSource(folder.cache)
-            self.reviewer = Reviewer(self.data)
+            self.reviewer = Reviewer(self.data, follow_on=True)
+            self.reviewer.on_carried = lambda gid, msg, r=self.reviewer: wx.CallAfter(self._carried, r, gid, msg)
             self.reviewer.start(background=True)
         except Exception as exc:  # noqa: BLE001 - a broken folder must not take the window down
             self.data = None
@@ -873,9 +874,18 @@ class MainFrame(wx.Frame):
         if action == "undo" and done.get("gid") and done["gid"] != self.sel:
             self.select(done["gid"], zoom=True)
         self.update_all()
-        self.notice(f"Saved: {done['message']}", ok=True)
+        self.notice(f"Saved: {done['message']}" + (". Following the tube on from here..." if done.get("following") else ""),
+                    ok=True)
         if action == "confirm":
             wx.CallLater(250, self.goto_check if any(not c["done"] for c in self.checks) else self.all_checked, 1)
+
+    def _carried(self, reviewer, gid, msg):
+        """A corrected tube has been followed on (in the background): show its lengths and routes."""
+        if not self or reviewer is not self.reviewer or self.data is None:  # the window or that movie is closed
+            return
+        self.recompute()
+        self.update_all()
+        self.notice(msg, ok=True, secs=5.0)
 
     def finish_path(self):
         pts = list(self.path_pts)

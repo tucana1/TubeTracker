@@ -127,7 +127,10 @@ beyond the route's end carries it on straight). <b>Draw</b> (D): click where the
 it to its tip, and press Enter (Backspace takes a point back, Esc cancels); for a tube the route gets wrong. A
 tube you drew or a tip you set is drawn along your route at times near it; further away the tube follows the
 model's route at that time (it sways as the tube grows), carried on along yours where the tube reaches further.
-<b>None here</b>: there is no tube at this time.</li>
+After either, the tube is followed on from your correction, by itself, to the next time you gave an answer for the
+grain (or the end of the movie); this takes some seconds and a message says when the later lengths have changed.
+So correct a tube at the earliest time it is wrong, look at the later times after the message, and correct again
+where it is still wrong. <b>None here</b>: there is no tube at this time.</li>
 <li><b>Grain: Burst</b> (B): the grain burst or is gone by this time, so nothing is measured after it. <b>Not a
 grain</b> (X): debris and the like; press X again to include it. <b>Clump</b> (K): grains stuck together. Both
 leave the grain out of the numbers.</li>
