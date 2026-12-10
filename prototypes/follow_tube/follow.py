@@ -367,11 +367,12 @@ def step(net, mv: Movie3, b: int, body: np.ndarray, L: float, thr: float, reach:
 
 
 def follow(net, mv: Movie3, gid: str, b1: int, path: np.ndarray, L: float, b2: int, stride: int, thr: float,
-           widen: float = 0.0):
+           widen: float = 0.0, off: np.ndarray | None = None, keep: dict | None = None):
     """From a trace at b1 to bin b2: [(bin, length, tip, strength)] at every step, and the body at b2. ``widen``: px
     added to the reach for every bin since the tube last grew (a tip that was hidden at a crossing comes out
     further on), to 90 px in all."""
-    off = np.asarray(mv.offsets[gid], float) if gid in mv.offsets else np.zeros((mv.nb + 1, 2))
+    if off is None:
+        off = np.asarray(mv.offsets[gid], float) if gid in mv.offsets else np.zeros((mv.nb + 1, 2))
     body, b, out, grew = np.asarray(path, float), b1, [], b1
     while b < b2:
         nb_ = min(b + stride, b2)
@@ -381,6 +382,8 @@ def follow(net, mv: Movie3, gid: str, b1: int, path: np.ndarray, L: float, b2: i
         if L > L0 + 0.5:
             grew = nb_
         b = nb_
+        if keep is not None:
+            keep[b] = (tiptraj._resample(body, 3.0)[0] - off[b]).astype(np.float32)   # the grain's frame, as the reader's
         out.append((b, L, body[-1].copy(), v))
     return out, body
 
@@ -426,9 +429,66 @@ def run(movie: str, name: str, stride: int, thr: float, widen: float = 0.0, log=
     log(f"{time.time() - t0:.0f} s", flush=True)
 
 
+# ---------------------------------------------------------------- no trace given: from the reader's own young tube
+def auto(movie: str, name: str, stride: int, thr: float, widen: float, start_px: float = 25.0, bench: str = "v11",
+         log=print) -> None:
+    """Every scored grain: the follower started on the reader's own tube at the first bin it is ``start_px`` long
+    (young tubes are what the reader reads best), run to the movie's end; all the grain's traces scored for the
+    reader, for the follower (the reader's lengths before the start), and for the longer of the two at each bin."""
+    from prototypes.four_movies.bench import OUT as BENCH, scored
+    from prototypes.four_movies.retune import targets
+    from sparsetrack.report import turned_path
+    from sparsetrack.review import to_length
+    net, mv = load(name), Movie3(movie)
+    P = json.loads((BENCH / f"{movie}_{bench}" / "predictions.json").read_text())
+    pred = {g["id"]: g for g in P["grains"]}
+    ids = scored(mv.L)
+    T = targets(movie, ids)
+    rs, nb = mv.rs, mv.nb
+    rows, t0_ = [], time.time()
+    series, bodies = {}, {}
+    for gid in ids:
+        g = pred[gid]
+        px = np.asarray((g.get("length") or {}).get("px") or np.zeros(nb - rs), float)
+        Lf, tipf = px.copy(), None
+        big = np.flatnonzero(px >= start_px)
+        if len(big) and len(g.get("path") or []) >= 2:
+            t0 = max(int(big[0]), mv.lo - rs)
+            drift = tiptraj.drift_per_bin(g, rs, nb + 1)
+            path = to_length(turned_path(g, t0, P), float(px[t0])) + drift[rs + t0]
+            bodies[gid] = {}
+            hist, _ = follow(net, mv, gid, rs + t0, path, float(px[t0]), mv.hi, stride, thr, widen, off=drift, keep=bodies[gid])
+            hb = np.array([h[0] for h in hist]) - rs
+            hl = np.array([h[1] for h in hist])
+            for t in range(t0 + 1, len(px)):
+                Lf[t] = hl[min(int(np.searchsorted(hb, t)), len(hl) - 1)]
+            tipf = {int(h[0] - rs): h[2] - drift[h[0]] for h in hist}
+        series[gid] = {"reader": px.tolist(), "follower": Lf.tolist()}
+        for i, state, h, apex in T[gid]["traces"]:
+            if state != "full":
+                continue
+            i = min(i, len(px) - 1)
+            rows.append((h, px[i] - h, Lf[i] - h, max(px[i], Lf[i]) - h))
+        log(f"{movie} {gid}: " + ", ".join(f"b{rs + min(i, len(px) - 1)} annotator {h:.0f} reader {px[min(i, len(px) - 1)]:.0f} follower "
+                                             f"{Lf[min(i, len(px) - 1)]:.0f}" for i, st, h, _ in T[gid]["traces"] if st == "full"), flush=True)
+    A = np.array(rows, float)
+    tol = np.maximum(2.0, 0.1 * A[:, 0])
+    for nm, sel in (("all", np.ones(len(A), bool)), ("under 60 px", A[:, 0] < 60), ("60-200 px", (A[:, 0] >= 60) & (A[:, 0] < 200)),
+                    ("200 px or more", A[:, 0] >= 200)):
+        if sel.any():
+            log(f"{movie}, {nm}: {int(sel.sum())} traces | lengths within tolerance: the reader {int((np.abs(A[sel, 1]) <= tol[sel]).sum())}, "
+                f"the follower from the reader's young tube {int((np.abs(A[sel, 2]) <= tol[sel]).sum())}, the longer of the two "
+                f"{int((np.abs(A[sel, 3]) <= tol[sel]).sum())}, either {int(((np.abs(A[sel, 1]) <= tol[sel]) | (np.abs(A[sel, 2]) <= tol[sel])).sum())}"
+                f" | median error: reader {np.median(A[sel, 1]):+.0f}, follower {np.median(A[sel, 2]):+.0f} px", flush=True)
+    (OUT / f"auto_{movie}_{name}_s{stride}.json").write_text(json.dumps(series))
+    import pickle
+    (OUT / f"auto_{movie}_{name}_s{stride}.bodies.pkl").write_bytes(pickle.dumps(bodies))   # a guide for the reader
+    log(f"{time.time() - t0_:.0f} s", flush=True)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=("build", "train", "val", "run"))
+    ap.add_argument("cmd", choices=("build", "train", "val", "run", "auto"))
     ap.add_argument("movies", nargs="*")
     ap.add_argument("--train", nargs="+")
     ap.add_argument("--name", "--net", dest="name", default="fol")
@@ -450,6 +510,9 @@ if __name__ == "__main__":
     elif a.cmd == "val":
         for m in a.movies:
             val(m, a.name)
+    elif a.cmd == "auto":
+        for m in a.movies:
+            auto(m, a.name, a.step, a.thr, a.widen)
     else:
         for m in a.movies:
             run(m, a.name, a.step, a.thr, a.widen)

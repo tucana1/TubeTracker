@@ -579,6 +579,8 @@ def lengths(F: np.ndarray, w: dict) -> np.ndarray:
 def unary(F: np.ndarray, w: dict, det_scale: float = 1.0) -> np.ndarray:
     S = (w["w_det"] * np.minimum(F[:, DET] / det_scale, 1.5) + w["w_sup"] * F[:, SUP] - w["w_gap"] * F[:, GAP] / 10.0
          - w["w_ahead"] * F[:, AHEAD] - w["w_tan"] * np.maximum(0.0, 0.5 - F[:, RADIAL]) - w["w_carry"] * (F[:, SRC] >= 4))
+    if w.get("w_guide"):                      # a guide's own tip (source 8) preferred; 0 in the shipped settings
+        S = S + w["w_guide"] * (F[:, SRC] == 8)
     return w["theta"] - S
 
 

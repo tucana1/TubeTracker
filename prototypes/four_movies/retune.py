@@ -44,6 +44,9 @@ from .bench import HELD_OUT, MOVIES, OUT, REPO, scored
 # TT_CANDS names another set of kept candidates (cands_<name>), TT_MEMORY the map memory they are built with
 CANDS = REPO / "runs/research/four_movies" / ("cands_" + os.environ["TT_CANDS"] if os.environ.get("TT_CANDS") else "cands")
 MEMORY = int(os.environ.get("TT_MEMORY", "0"))
+# TT_GUIDE: a pickle {grain: {bin: body in the grain's frame}} (prototypes/follow_tube ``auto``): the candidates are
+# built with it as the reader's guide (its tip, the map beyond it and a corridor along it join each bin's candidates)
+GUIDE = pickle.loads((REPO / os.environ["TT_GUIDE"]).read_bytes()) if os.environ.get("TT_GUIDE") else {}
 RES = REPO / "runs/research/four_movies/retune"
 PAD = 24   # px round the candidates' crop for the middle-of-the-tube correction
 
@@ -72,7 +75,7 @@ def build(movie: str, ids: list[str] | None = None, every: bool = False) -> None
         t0 = time.time()
         g = census[gid]
         drift = tiptraj.drift_per_bin(pred[gid], rs, nb)
-        bins = tiptraj.candidates(R, prob, det, meta, g, drift, half, memory=MEMORY)
+        bins = tiptraj.candidates(R, prob, det, meta, g, drift, half, GUIDE.get(gid) or None, memory=MEMORY)
         t1 = time.time()
         H = half + PAD
         for b, B in bins.items():
