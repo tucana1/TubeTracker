@@ -33,7 +33,8 @@ python3 -m venv .venv
 5. **Check.** N goes to the next grain to check, the model's least sure first, framed with its tube at the time to
    look at. The side panel says why (click a reason to go to its time). Enter confirms; then by what is wrong:
    Onset (O here, Shift-O never), Tube (T and a click set the tip, its length read along the tube; D draws it;
-   None here) and Grain (B burst, X not a grain, K clump); right-click a grain for the same. Cmd-Z undoes, Esc
+   after either, the tube is followed on from your correction by itself to the next time you answered or the
+   movie's end, and a message says when the later lengths have changed; None here) and Grain (B burst, X not a grain, K clump); right-click a grain for the same. Cmd-Z undoes, Esc
    goes back to the movie's numbers. Answers are saved at once. Help > TubeTracker Help (F1) explains everything
    on screen, the numbers and the files.
 6. **Export** (File > Export Results): `results/grains.csv` (per grain: onset, final length, growth rate, the
@@ -65,6 +66,13 @@ swing or turn on their own while their grain stays put are still read in a fixed
 when **the movie's focus changed** (movie 2 was out of focus from about bin 13 to bin 63): tubes that emerged
 meanwhile are seen only once it is sharp again, so onsets at that time mean "visible by" (flag
 `onset_at_focus_change`).
+
+**Long tubes** (SparseTrack 0.11.0, 10 Dec 2026): in crowded fields readings used to stall where tubes cross. A
+second network, the follower (`sparsetrack/follow.py`), is told which tube it is on (the tube's own earlier body) and
+asked only where that tube ends now; it and the reader relay each other past the crossings each stalls at. Each of
+the four labelled movies read with networks that never saw it: 195 of 291 traced lengths within tolerance against
+183 before (wild type 48 against 41 of 83; tubes of 200 px or more 7 of 19 against 2), onsets unchanged; long
+tubes are still the hardest (docs/status-2026-09-29.md, 10 Dec). It adds about half a minute per germinated grain.
 
 **How far to trust the model unchecked** (30 Sep - 1 Oct 2026, SparseTrack 0.8.1-0.8.3, against one annotator's traces; length
 within max(2 px, 10%), onset within 2 bins). The tube network was fine-tuned on the first two movies' traces, so the

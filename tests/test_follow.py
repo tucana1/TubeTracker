@@ -160,7 +160,7 @@ def test_the_analysis_runs_the_follower_when_asked(cache, tmp_path, monkeypatch)
     monkeypatch.setattr(analyze, "_diagnostic", lambda res, fpb: np.zeros((4, 4, 3), np.uint8))
     monkeypatch.setattr(follow, "load", lambda *a, **k: net)
     (tmp_path / "out" / "diagnostics").mkdir(parents=True)
-    assert analyze.Params().follow == "off"
+    assert analyze.Params().follow == "relay"                           # the default from 0.11.0
     for mode, final in (("off", 30.0), ("relay", 60.0)):
         p = analyze.Params(follow=mode, tipdet_model=None)
         reader = analyze._GrainReader(Renderer(bins, meta), meta, p, None, None, None, tmp_path / "out")

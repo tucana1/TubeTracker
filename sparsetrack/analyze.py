@@ -276,8 +276,10 @@ class Params:
     # germinated tubes carried on by the follower (sparsetrack/follow.py: a tip detector that is told which tube, by
     # the tube's own earlier body): "relay" = it starts on the reading's own tube at 25 px and goes to the end, and
     # carries on from the reading's tube wherever that has got further; lengths, tips and drawn routes from there on
-    # are its. "off" = the reading alone (0.10.0)
-    follow: str = "off"
+    # are its (0.11.0 on; each movie read with networks that never saw it: 195 of 291 lengths against 183, 95%
+    # interval of the difference +2 to +23 over grains, no movie fewer; 200 px or more 7 of 19 against 2; onsets the
+    # same; about 30 s more a germinated grain). "off" = the reading alone (0.10.0)
+    follow: str = "relay"
     follow_model: str | None = None       # the follower network (default follow.MODEL)
     # grains read at once in worker processes (each grain is read on its own: the same results); 0: up to 3 (half
     # the cores). Worker processes import the calling script: a module, or a script whose work is under

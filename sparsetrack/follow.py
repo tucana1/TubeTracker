@@ -11,9 +11,10 @@ there? (prototypes/follow_tube: how it is trained, and its tests.)
 reach widens by ``WIDEN`` px for every bin the tube has not grown (a tip hidden at a crossing comes out further on).
 
 Leave one movie out (10 Dec 2026, four movies, each read by a follower that never saw it): from an annotator's trace
-to the grain's next one, 131 of 202 lengths within tolerance against 115 for the 0.10.0 reader (and for the reviewed
+to the grain's next one, 132 of 202 lengths within tolerance against 115 for the 0.10.0 reader (and for the reviewed
 curve given the first trace); tubes of 200 px or more 12 of 28 against 3. Started from the reader's own young tube
-instead of a person's trace it only ties with the reader."""
+instead of a person's trace it only ties with the reader (181 against 183 of 291); relayed with the reader
+(``relay_reading``, the analysis' default from 0.11.0) it reads 195 against 183."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -224,7 +225,7 @@ ROUTES_EVERY = 5     # its body is kept as the drawn route every this many steps
 
 
 def relay_reading(res: dict, renderer, meta: dict, p=None, net=None, cancel=None) -> dict:
-    """A germinated grain's reading carried on by the follower (``Params.follow = "relay"``), in a copy.
+    """A germinated grain's reading carried on by the follower (``Params.follow = "relay"``, the default), in a copy.
 
     Young tubes are what the reader reads best, so the follower starts on the reader's own tube at the first bin it is
     ``START_PX`` long and goes to the movie's end (or to where the grain was lost). Wherever the reader's own reading
@@ -232,9 +233,11 @@ def relay_reading(res: dict, renderer, meta: dict, p=None, net=None, cancel=None
     relay each other past the crossings each alone stalls at. From the start on, the lengths, tips and drawn routes
     are the follower's (lengths made never to shrink); before it, the reader's. Flag ``follower:relay_from:<frame>``.
 
-    Leave one movie out (10 Dec 2026): 192 of 291 traced lengths within tolerance against 183 for the reader alone
-    (95% interval of the difference -1 to +20 over grains; no movie worse), tubes of 200 px or more 7 of 19 against 2
-    (+1 to +10); the median error of tubes of 60 px or more on the two densest movies -2 px against -10 and -13."""
+    Leave one movie out (10 Dec 2026, through the whole analysis): 195 of 291 traced lengths within tolerance against
+    183 for the reader alone (95% interval of the difference +2 to +23 over grains; sparse movie 78 against 75 of
+    104, movie 2 33 and 33 of 54, movie 1 36 against 34 of 50, wild type 48 against 41 of 83), length and tip 174
+    against 169, onsets the same; tubes of 200 px or more 7 of 19 against 2; the median error of tubes of 60 px or
+    more on the two densest movies -2 px against -10 and -13."""
     from .report import turned_path
     from .routes import cut, keep_once
     from .tiptraj import _isotonic, drift_per_bin
