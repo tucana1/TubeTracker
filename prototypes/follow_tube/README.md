@@ -35,5 +35,21 @@ History of the recipe (wild type held out, 56 trace pairs; the reader 27, long t
 - its bodies as the reader's guide (`TT_GUIDE` in four_movies/retune.py, `w_guide`): 39 of 77 (41 without); with
   the search's limits loosened 41-42. Not adopted.
 
+## The follower run backward (`back.py`, 10 Dec): not adopted
+
+A young tube's place is known from the later reading; `back.py` trains a network told that later body (a line and a
+spot at its exit) to mark the tube's tip, exit and body on a 112 px crop round the exit, and nothing before the
+onset, then reads again every bin before the reading reaches 25 px (`read`, scored as the bench against `--base`).
+Items per movie about 1,200-1,900 (young traces, tips placed between traces, bins from the onset to the first trace
+with the tip placed by even growth, bins before the onset).
+
+| held out | onsets | lengths | traces under 15 px |
+|---|---|---|---|
+| wild type, first version (no onset-to-first-trace items) | 5/28 (0.11.0: 9) | 38/83 (48) | 4/26 (13) |
+| wild type, second version | 5/28 (9) | 38/83 (48) | 3/26 (13) |
+
+The tip strength separates bins after the annotator's onset from bins before (AUROC 0.86-0.88) but is weak on real
+young tubes (median 0.27 after the onset), so every decision rule tried on it stays at or under 10 of 28 onsets.
+
 Files under `runs/research/follow_tube` (not in git): `items_<movie>.npz`, `fol2_*.pt`, logs of every run.
 `fol2_all.pt` (all four movies) is the one shipped as `sparsetrack/models/follow_v1_all.pt`.
