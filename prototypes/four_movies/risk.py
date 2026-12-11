@@ -13,6 +13,9 @@ all 15 features no better (0.65 / 0.61 / 0.74 / 0.76: flags and counts that diff
 eight of them (``CORE``, chosen after seeing that) 0.68 / 0.66 / 0.78 / 0.85, mean +0.07 over the app's (interval
 +0.02 .. +0.13 over grains). A frozen candidate (risk_v11.json, "core") for the next labelled movie, not in the app.
 
+On 0.11.0's readings (v12, 291 traces, 195 right), same day: the app's formula 0.74 / 0.65 / 0.56 / 0.72, core
+0.70 / 0.61 / 0.64 / 0.76: +0.01 (-0.05 .. +0.08). The lead did not carry over; core is no longer a candidate.
+
 Features of a reading at bin i (all from the grain's own series and the other grains' readings):
   logL        log(1 + length)                       stall     log(1 + bins since it last grew)
   ahead       log(1 + bins until it next grows; the series' end if never)
