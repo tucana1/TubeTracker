@@ -428,3 +428,16 @@ def test_second_tubes_are_added_to_the_scene_without_them(field):
     assert s["separation_deg"] >= 60.0 and 0.0 <= s["exit_deg"] < 360.0 and s["path_rel"]
     f0, f1 = base.render(79), two.render(79)               # the same noise: the frames differ only by the new tubes
     assert (f0 != f1).any() and (f0 != f1).mean() < 0.2
+
+
+def test_follow_check_drift_and_rule():
+    """The follower check's drift (absolute bins, a lost grain stays where it was) and its pass rule."""
+    from prototypes.multi_tube import follow_check as fc
+    doc = {"g1": {"xy": [[0.0, 0.0], [1.0, 2.0], [None, None], [3.0, 4.0]], "lost_from": None}}
+    d = fc.drift_of(doc, "g1", rs=2, nb=8)
+    assert d.shape == (9, 2)
+    assert np.allclose(d[:2], 0) and np.allclose(d[3], [1, 2]) and np.allclose(d[4], [1, 2]) and np.allclose(d[5:], [3, 4])
+    grows = {"check": {"answered": 0.9, "grew_px": 12.0}, "tip_support": 0.8}
+    mark = {"check": {"answered": 0.0, "grew_px": 0.0}, "tip_support": 0.65}
+    assert fc.passes(grows) == (True, True) and fc.passes(mark) == (False, True)
+    assert fc.passes({"check": None, "tip_support": None}) == (False, False)

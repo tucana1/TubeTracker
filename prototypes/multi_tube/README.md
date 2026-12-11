@@ -24,6 +24,29 @@ everywhere in the crowded movies, for a second tube?
 There is no multi-tube annotation and the mutant movie is not on this machine. The audit is my (Claude's) reading of
 contact sheets, not the investigator's.
 
+**10 Dec: the follower as a check on the screen's tubes** (`follow_check.py`; real tubes on both sides). The
+follower (`sparsetrack/follow.py`) is told a tube's body and marks that tube's growing tip; a rim mark has none. It
+is started on each counted tube where the screen first reads it 15 px long and run 40 bins, each movie with the
+network that never saw it. A tube passes if the follower answers in at least 30% of its steps and the tube grows at
+least 5 px.
+
+| | real first tubes that pass (one-tube grains, 30 a movie) | flagged grains that keep two passing tubes |
+|---|---|---|
+| the screen alone | 120/120 | 13/13 (11 judged not real, 2 possible stubs) |
+| tip support >= 0.5 (the evidence the screen already had) | 114/120 | 8/13 |
+| the follower | 110/120 | 5/13 (m1 g033 rim, m1 g059 neighbour, wt g016 and g019 foreign, wt g037 moved) |
+| both | 105/120 | 3/13 (m1 g059, wt g019, wt g037) |
+
+Four of the five rim marks and two of the three moved grains go; foreign tubes and a neighbour's tube stay, as they
+must (they are growing tubes; whose they are is the screen's question, not the follower's). The cost: one real first
+tube in twelve is refused by the follower (one in eight with tip support too), nearly all slow tubes (the screen
+itself reads 3-15 px of growth in those 40 bins) - a second tube that stays a short stub would be refused the same
+way, and both "possible stub" grains (m2 g065, wt g026) are among those dropped. The thresholds were read off a
+four-point grid on these 13 grains (7, 5, 5, 5 left), so the 13 -> 5 is not a held-out number; the pass rate of first
+tubes is. Synthetic two-tube grains were not re-run (their caches are deleted and the follower has never seen a
+synthetic tube). `scripts/screen_two_tubes.sh` now ends with this check and lists which flagged grains keep two
+confirmed tubes; on the wild type's app folder (shipped networks) 6 flagged -> 3.
+
 ## What makes a tube the grain's own
 
 An own tube first appears at the grain's rim as a short stub and then elongates outward: along it, material arrives
