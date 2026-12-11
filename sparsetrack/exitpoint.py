@@ -58,6 +58,17 @@ def load(path: str | Path = MODEL, device: str | None = None):
     return _NETS[key]
 
 
+_POOL = None
+
+
+def _pool():
+    global _POOL
+    if _POOL is None:
+        from concurrent.futures import ThreadPoolExecutor
+        _POOL = ThreadPoolExecutor(5, thread_name_prefix="medbg")
+    return _POOL
+
+
 class Inputs:
     """The tip detector's version 3 inputs on a crop of a cache (``tiptraj._inputs3`` on the whole frame; here as
     prototypes/tip_detector/common3.Movie3.raw3 computes them on crops, which the exit network was trained on):
@@ -96,10 +107,10 @@ class Inputs:
         from .tiptraj import DET_CLIP3, DET_LAGS3, DET_SCALE3, _medbg
         H = half + MARGIN
         Mb = self._mean(b, cx, cy, H)
-        out = []
-        for c in channels:
-            v = Mb if c == "A" else Mb - self._mean(self.rs + 1 if c == "C" else b - DET_LAGS3[c], cx, cy, H)
-            out.append((v - _medbg(v))[MARGIN:-MARGIN, MARGIN:-MARGIN] / DET_SCALE3[c])
+        vs = [Mb if c == "A" else Mb - self._mean(self.rs + 1 if c == "C" else b - DET_LAGS3[c], cx, cy, H) for c in channels]
+        # the local medians are most of the cost (10-20 ms each) and run outside the interpreter's lock: in threads
+        bgs = list(_pool().map(_medbg, vs)) if len(vs) > 1 else [_medbg(v) for v in vs]
+        out = [(v - bg)[MARGIN:-MARGIN, MARGIN:-MARGIN] / DET_SCALE3[c] for c, v, bg in zip(channels, vs, bgs)]
         return np.clip(np.stack(out), -DET_CLIP3, DET_CLIP3).astype(np.float32)
 
 
