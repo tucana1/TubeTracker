@@ -1737,9 +1737,20 @@ class _GrainReader:
 _READER: _GrainReader | None = None  # a worker process's own reader (Params.workers)
 
 
-def _reader_init(cache_dir: str, prob_dir: str | None, det_dir: str | None, det_scale, p: Params, out_dir: str) -> None:
+def _reader_init(cache_dir: str, prob_dir: str | None, det_dir: str | None, det_scale, p: Params, out_dir: str,
+                 n_workers: int = 1) -> None:
     global _READER
     from . import tiptraj
+    if p.follow != "off" or getattr(p, "young_exit", "off") == "learned":
+        # the networks a worker runs itself (the follower, the exit) on its share of the cores: left alone, each
+        # worker's torch takes every core, and three of them stall one another (10 Dec 2026: a wild-type grain
+        # took an hour)
+        try:
+            import os
+            import torch
+            torch.set_num_threads(max(1, (os.cpu_count() or 2) // max(int(n_workers), 1)))
+        except ImportError:
+            pass
     bins, meta = stack.load(cache_dir)
     prob = Renderer(*stack.load(prob_dir)) if prob_dir else None
     det = tiptraj.DetMaps(det_dir) if det_dir else None
@@ -1819,7 +1830,7 @@ def analyze(cache_dir: str | Path, out_dir: str | Path, grains_path: str | Path 
         from concurrent.futures import ProcessPoolExecutor, as_completed
         done = {}
         with ProcessPoolExecutor(n_workers, mp_context=multiprocessing.get_context("spawn"), initializer=_reader_init,
-                                 initargs=(str(cache_dir), prob_dir, det_dir, det_scale, p, str(out_dir))) as ex:
+                                 initargs=(str(cache_dir), prob_dir, det_dir, det_scale, p, str(out_dir), n_workers)) as ex:
             for f in as_completed([ex.submit(_reader_read, k, g, others) for k, g, others in todo]):
                 k, res, line = f.result()
                 done[k] = res
