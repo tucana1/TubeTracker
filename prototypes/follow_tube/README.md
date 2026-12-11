@@ -47,9 +47,12 @@ with the tip placed by even growth, bins before the onset).
 |---|---|---|---|
 | wild type, first version (no onset-to-first-trace items) | 5/28 (0.11.0: 9) | 38/83 (48) | 4/26 (13) |
 | wild type, second version | 5/28 (9) | 38/83 (48) | 3/26 (13) |
+| movie 2, second version | 2/18 (4) | 19/54 (33) | 3/25 (14) |
 
 The tip strength separates bins after the annotator's onset from bins before (AUROC 0.86-0.88) but is weak on real
 young tubes (median 0.27 after the onset), so every decision rule tried on it stays at or under 10 of 28 onsets.
+The folds for the sparse movie and movie 1 were not run (stopped on 10 Dec with the machine on a nearly empty
+battery; `runs/research/follow_tube/queue_back.sh` runs them): two movies, both clearly worse, were taken as enough.
 
 Files under `runs/research/follow_tube` (not in git): `items_<movie>.npz`, `fol2_*.pt`, logs of every run.
 `fol2_all.pt` (all four movies) is the one shipped as `sparsetrack/models/follow_v1_all.pt`.
