@@ -620,7 +620,10 @@ def open_cache(cache_dir: str | Path, prob_dir: str | Path | None = None
     shipped network's cache inside it (``learned.prob_cache`` builds it)."""
     cache_dir = Path(cache_dir)
     bins, meta = stack.load(cache_dir)
-    pb, pmeta = stack.load(Path(prob_dir) if prob_dir else cache_dir / PROB)
+    if prob_dir is None:                     # the maps the first screen was made on, else the shipped network's
+        from sparsetrack import learned
+        prob_dir = next((d for d in (cache_dir / PROB, cache_dir / f"prob_{learned.MODEL.stem}") if (d / "meta.json").exists()), cache_dir / PROB)
+    pb, pmeta = stack.load(Path(prob_dir))
     grains = json.loads((cache_dir / "grains.json").read_text())["grains"]
     return Renderer(bins, meta), Renderer(pb, pmeta), meta, grains
 

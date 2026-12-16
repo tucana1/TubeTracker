@@ -4,8 +4,9 @@
 
 They work on different things - ``detect.py`` on when material arrives along each tube, ``rim_tracks.py`` on tubes
 traced from the rim at every look - and their mistakes are different ones: of 293 grains of the four labelled movies
-(none known to have two tubes) they flag 13 and 7, both together 1; of 19 synthetic grains with two tubes they find 18
-and 15, both together 15; of 32 with one or none, neither any."""
+(none known to have two tubes) they flag 13 and 7, both together 1. Of 20 synthetic grains with two tubes in movies made
+after both were fixed they find 19 and 12, both together 11; of 29 with one or none, neither any. So: what both give is
+nearly certain and about half of what there is; what one gives is worth a look."""
 from __future__ import annotations
 
 import csv
@@ -42,7 +43,7 @@ def main(name: str) -> None:
     print(f"{name}: {n} grains. Two tubes by both screens: {len(sure)}" + "".join(f"\n   {r[0]}: {r[3]}" for r in sure))
     rest = [r for r in rows if r not in sure]
     if rest:
-        print(f"by one screen only, or on grains that touch others ({len(rest)}; mostly tubes passing by): " + ", ".join(f"{r[0]} ({r[1]})" for r in rest))
+        print(f"to look at - by one screen only, or on grains that touch others ({len(rest)}; most are tubes passing by): " + ", ".join(f"{r[0]} ({r[1]})" for r in rest))
     print(f"table: runs/research/multi_tube/two_tubes_{name}.csv")
 
 

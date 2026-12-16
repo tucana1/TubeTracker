@@ -47,6 +47,30 @@ tubes is. Synthetic two-tube grains were not re-run (their caches are deleted an
 synthetic tube). `scripts/screen_two_tubes.sh` now ends with this check and lists which flagged grains keep two
 confirmed tubes; on the wild type's app folder (shipped networks) 6 flagged -> 3.
 
+**16 Dec: a second screen on another principle, and the two together** (`rim_tracks.py`, `both.py`;
+`scripts/screen_two_tubes.sh` runs both). The crossing tracer (`sparsetrack/crossing.py`) is started all round the rim at
+every second bin and what leaves at about the same angle is linked through time. An own tube is born short at the rim and
+grows; a neighbour's tube that reaches the rim is long from its first look (the tracer walks back along it). The case that
+defeats this - a foreign tube passes under the grain and comes out on the far side, born short and growing - is told by
+what lay at the rim elsewhere when it was born: something arrived first. Tubes bent back on themselves and grains that
+touch others are left out.
+
+| | this one | the first screen (arrival times) | both |
+|---|---|---|---|
+| real grains flagged, of 293 (none known to have two tubes; all looked at, none convincing) | 7 | 13 | **1** (wild type g046: a tube passing beneath) |
+| synthetic, two tubes: found, of 19 | 15 | 18 | 15 |
+| synthetic, one tube or none: flagged, of 32 | 0 | 0 | 0 |
+| the wild type as the app analysed it, 63 grains | 5 | 6 | 0 |
+| **fresh synthetic movies (seeds 2 and 3, made afterwards)**, two tubes: found, of 20 | 12 | 19 | **11** (55%, 95% interval 34-74%) |
+| ... one tube or none: flagged, of 29 | 0 | 0 | 0 |
+
+The rim screen's limits were set with the real grains and these synthetic ones in view (looks at least 12, a tube at
+least 14 px long at the end); on the fresh ones, made once they were fixed, it finds fewer (12 of 20; half of what it
+misses are second tubes it saw and took for passing ones, the rest short). So read the result in two steps: grains both
+screens give are two-tube grains with hardly an exception, but only about half of them; the grains only one gives hold
+most of the rest among tubes that pass by, and are to be looked at (19 of the 293 real grains). A mutant is told from
+the wild type by how many grains both give: in 293 grains of wild-type-like movies, one.
+
 ## What makes a tube the grain's own
 
 An own tube first appears at the grain's rim as a short stub and then elongates outward: along it, material arrives

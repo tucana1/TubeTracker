@@ -2,7 +2,8 @@
 # Look for grains with more than one tube in a movie SparseTrack has analysed (prototypes/multi_tube/README.md).
 #   scripts/screen_two_tubes.sh runs/sparsetrack/<movie>
 # Two screens that work on different things; a grain counts when both find two tubes. On the four labelled movies (no
-# grain known to have two tubes) that is 1 of 293 grains; of 19 synthetic grains with two tubes it is 15.
+# grain known to have two tubes) that is 1 of 293 grains; of 20 fresh synthetic grains with two tubes it is 11, and the
+# others are among the grains only one screen gives, listed to be looked at.
 set -e
 cd "$(dirname "$0")/.."
 RUN=${1:?give the run folder of the movie, e.g. runs/sparsetrack/WT-HZ-10-7-26}
