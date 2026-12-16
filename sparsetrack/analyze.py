@@ -284,7 +284,8 @@ class Params:
     # the follower's reading settled against tubes traced afresh in single frames, straight through crossings
     # where the follower is in trouble
     # and looked for before the onset
-    # (sparsetrack/crossing.py; held out 204 of 291 lengths against 198). "off": the follower's as it is (0.12.0)
+    # (sparsetrack/crossing.py; held out 204 of 291 lengths against 198). "off": the follower's as it is (0.12.0);
+    # "compare": as "settle", the lengths before it kept in each grain's "px_before_crossings"
     crossings: str = "settle"
     # grains read at once in worker processes (each grain is read on its own: the same results); 0: up to 3 (half
     # the cores). Worker processes import the calling script: a module, or a script whose work is under
@@ -1730,7 +1731,7 @@ class _GrainReader:
             from . import follow
             if Path(p.follow_model or follow.MODEL).exists():
                 maps = None if p.crossings == "off" or prob is None or det is None else \
-                    {"prob": prob, "det": det, "det_scale": det_scale, "others": others}
+                    {"prob": prob, "det": det, "det_scale": det_scale, "others": others, "keep": p.crossings == "compare"}
                 res = follow.relay_reading(res, renderer, meta, p, follow.load(p.follow_model or follow.MODEL), maps=maps)
         if prob is not None:
             from . import learned

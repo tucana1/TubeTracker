@@ -308,6 +308,7 @@ def relay_reading(res: dict, renderer, meta: dict, p=None, net=None, cancel=None
             if len(L) > t0 + 1:   # a tube does not shrink: the nearest curve that never does (as the tip reader's lengths)
                 L[t0 + 1:] = np.maximum(_isotonic(L[t0 + 1:]), L[t0])
             flags.append(f"follower:relay_from:{frames[t0]}")
+    before = L.copy()
     if maps is not None:
         from . import crossing
         s = crossing.settle(L, 8, {"px": px, "tips": rtips, "line": own}, bodies, maps["prob"],
@@ -326,7 +327,7 @@ def relay_reading(res: dict, renderer, meta: dict, p=None, net=None, cancel=None
             if bool((s["apart"] & (np.arange(len(px)) >= (int(np.flatnonzero(px)[0]) if px.any() else 0))).any()) and not unread:
                 flags.append(f"settled_at_crossing:{frames[max(s['from'], int(np.flatnonzero(px)[0]))]}")
     if not flags:
-        return res
+        return res if maps is None or not maps.get("keep") else {**res, "px_before_crossings": [round(float(v), 2) for v in before]}
     out = dict(res)
     out["length"] = {"frames": frames, "px": [round(float(v), 2) for v in L]}
     out["final_length_px"] = round(float(L[-1]), 2)
@@ -342,6 +343,8 @@ def relay_reading(res: dict, renderer, meta: dict, p=None, net=None, cancel=None
     if by_bin:
         out["path_by_bin"] = by_bin
     out["flags"] = list(res.get("flags", [])) + flags
+    if maps is not None and maps.get("keep"):
+        out["px_before_crossings"] = [round(float(v), 2) for v in before]
     return out
 
 

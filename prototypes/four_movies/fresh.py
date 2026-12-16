@@ -75,3 +75,11 @@ if __name__ == "__main__":
     rep = score(load(str(REPO / MOVIES[movie][1])), json.loads((out / "predictions.json").read_text()))
     e = [abs(x["error"]) for r in rep["rows"] for x in r.get("full", [])]
     print(f"{movie} {name}: {summary(rep)}, mean error {np.mean(e):.1f} px", flush=True)
+    if kw.get("crossings") == "compare":
+        P = json.loads((out / "predictions.json").read_text())
+        for g in P["grains"]:
+            if g.get("px_before_crossings"):
+                g["length"]["px"] = g["px_before_crossings"]
+        rep = score(load(str(REPO / MOVIES[movie][1])), P)
+        e = [abs(x["error"]) for r in rep["rows"] for x in r.get("full", [])]
+        print(f"{movie} {name}, before the crossing step: lengths {rep['length_full']['within_tolerance']}/{rep['length_full']['n']}, mean error {np.mean(e):.1f} px", flush=True)
