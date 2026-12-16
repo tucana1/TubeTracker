@@ -63,7 +63,7 @@ class SetupDialog(wx.Dialog):
         self.derived = wx.StaticText(self, label="")
         self.derived.SetForegroundColour(theme.muted_fg())
         row.Add(self.derived, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 14)
-        real = wx.StaticText(self, label="Real time")
+        real = wx.StaticText(self, label="Recording took")
         tip = ("How long the recording took in real time, from the first frame to the last (not how long the movie "
                "plays): the time between frames follows from it")
         for c in (real, self.hours, self.minutes):
