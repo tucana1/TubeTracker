@@ -5,12 +5,14 @@ per grain, detect when a tube emerges and measure the tube's length over time.
 
 ## Download the app
 
-| | | if it is blocked |
-|---|---|---|
-| **[Mac](https://github.com/tucana1/TubeTracker/releases/latest/download/TubeTracker-Mac.dmg)** (Apple silicon, macOS 14+) | open it, drag TubeTracker onto Applications | System Settings > Privacy & Security > Open Anyway |
-| **[Windows](https://github.com/tucana1/TubeTracker/releases/latest/download/TubeTracker-Windows.exe)** (10, 11) | run it | More info > Run anyway |
+**[Download TubeTracker for Mac](https://github.com/tucana1/TubeTracker/releases/latest/download/TubeTracker-Mac.dmg)**
+(Apple silicon, macOS 14 or later)
 
-Press **Try the Example**, or **Open Movie**. Analyses are kept in the `TubeTracker` folder in your home folder.
+1. Open the download and drag TubeTracker onto Applications.
+2. Open TubeTracker. If your Mac blocks it: System Settings > Privacy & Security > Open Anyway.
+3. Press **Try the Example**, or **Open Movie**.
+
+Analyses are kept in the `TubeTracker` folder in your home folder.
 
 ## Using it
 
@@ -42,8 +44,8 @@ Press **Try the Example**, or **Open Movie**. Analyses are kept in the `TubeTrac
 
 **From the source** (for development; Python 3.10-3.14): `python3 -m venv .venv`, then
 `.venv/bin/pip install -e ".[cnn]"`, then double-click `TubeTracker.command` (or `.venv/bin/python -m tubetracker`).
-Analyses then go to `runs/sparsetrack/`. The packaged app is built, tried and published by `.github/workflows/app.yml`
-when a tag `app-<version>` is pushed (`packaging/`; the version is in `tubetracker/app/__init__.py`).
+Analyses then go to `runs/sparsetrack/`. `packaging/release_mac.sh` builds the Mac app, tries it and, with `publish`,
+puts it on the releases page (the version is in `tubetracker/app/__init__.py`).
 
 Each movie has a folder `runs/sparsetrack/<movie name>/`: `setup.json`, `cache/` (keyframe bins, grain census),
 `analysis/` (SparseTrack's `predictions.json` and tables), `review/review_labels.json` (your checks, in the

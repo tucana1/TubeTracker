@@ -1,7 +1,5 @@
-**Mac** (Apple silicon, macOS 14 or later): download `TubeTracker-Mac.dmg`, open it, drag TubeTracker onto Applications.
-If your Mac blocks it: System Settings > Privacy & Security > Open Anyway.
+For Macs with Apple silicon (M1 or later), macOS 14 or later.
 
-**Windows** (10 or 11): download `TubeTracker-Windows.exe` and run it.
-If Windows blocks it: More info > Run anyway.
-
-Then open TubeTracker and press **Try the Example**, or **Open Movie**.
+1. Download `TubeTracker-Mac.dmg` below, open it, and drag TubeTracker onto Applications.
+2. Open TubeTracker. If your Mac blocks it: System Settings > Privacy & Security > Open Anyway.
+3. Press **Try the Example**, or **Open Movie**.
