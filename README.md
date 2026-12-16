@@ -14,6 +14,8 @@ per grain, detect when a tube emerges and measure the tube's length over time.
 
 Analyses are kept in the `TubeTracker` folder in your home folder.
 
+![The example movie, analysed](docs/img/app.png)
+
 ## Using it
 
 1. **Open** a movie (File > Open Movie, or drop it on the window; .mp4 or .avi), or one analysed before from the

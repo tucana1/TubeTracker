@@ -50,7 +50,7 @@ def main(out: Path) -> None:
                                                      "shifts": [[0.0, 0.0]] * 4, "movie": {"n_frames": 100}}))
         cli.write_census(cache, 3, True)
         cfg = synth.preset("v5", seed=SEED, n_frames=2200, frames_per_bin=12, p_germinate=0.85, p_dock=0.0, p_free=0.0,
-                           p_curl=0.1, p_stub=0.0, p_arrive=0.0, p_move=0.0, p_anchor=0.0, max_length=260.0,
+                           p_curl=0.1, p_stub=0.0, p_arrive=0.0, p_move=0.0, p_anchor=0.0, p_sway=0.0, p_rotate=0.0, max_length=260.0,
                            rate_px_per_bin=(1.0, 2.2), amplitude=(2.2, 3.2))
         movie = synth.make_movie(cache, Path(tmp) / "out", cfg, "example")
         out.parent.mkdir(parents=True, exist_ok=True)
