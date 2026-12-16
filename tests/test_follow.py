@@ -34,6 +34,30 @@ def cache(tmp_path):
     return tmp_path
 
 
+@pytest.fixture(autouse=True)
+def one_view(monkeypatch):
+    from sparsetrack import follow
+    monkeypatch.setattr(follow, "VIEWS", ((0, 0),))   # the stand-in looks for the tube's right end: not to be mirrored
+
+
+def test_the_views_line_up():
+    torch = pytest.importorskip("torch")
+    from sparsetrack import follow
+
+    class Same(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.p = torch.nn.Parameter(torch.zeros(1))
+
+        def forward(self, x):
+            return x[:, [0, 5]]                                 # an answer that turns with its input
+    x = np.random.default_rng(0).normal(size=(5, 32, 32)).astype(np.float32)
+    old = np.array([[4.0, 5.0], [20.0, 9.0]])
+    one = follow.answer(Same(), x, old, ((0, 0),))
+    every = follow.answer(Same(), x, old, [(f, k) for f in (0, 1) for k in range(4)])
+    assert np.allclose(one[0], every[0], atol=1e-6) and np.allclose(one[1], every[1], atol=1e-6)
+
+
 def stand_in():
     torch = pytest.importorskip("torch")   # the optional "cnn" extra
 

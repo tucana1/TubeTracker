@@ -66,12 +66,22 @@ def prior_channels(line: np.ndarray, size: int) -> np.ndarray:
     return np.stack([np.minimum(body * 1.5, 1.0), spot])
 
 
-def answer(net, x: np.ndarray, old: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """(tip map, body map) for the image inputs ``x`` (5, n, n) and the earlier body ``old`` (crop coordinates)."""
+VIEWS = ((0, 0), (1, 2), (0, 2), (1, 0))   # (mirrored, quarter turns) the answer is averaged over: as it is, upside
+                                           # down, turned half round, left to right
+
+
+def answer(net, x: np.ndarray, old: np.ndarray, views=None) -> tuple[np.ndarray, np.ndarray]:
+    """(tip map, body map) for the image inputs ``x`` (5, n, n) and the earlier body ``old`` (crop coordinates): the
+    mean over ``views`` (default VIEWS). A tube has no up or down, the network's small leanings do (held out, the
+    relay with four views against one: 198 of 291 lengths against 195, no movie worse)."""
     import torch
+    views = VIEWS if views is None else views
     inp = np.concatenate([x, prior_channels(old, x.shape[-1])]).astype(np.float32)
+    seen = np.stack([np.rot90(inp[:, :, ::-1] if f else inp, k, axes=(1, 2)) for f, k in views])
     with torch.no_grad():
-        y = torch.sigmoid(net(torch.from_numpy(inp)[None].to(next(net.parameters()).device)))[0].cpu().numpy()
+        y = torch.sigmoid(net(torch.from_numpy(seen.copy()).to(next(net.parameters()).device))).cpu().numpy()
+    y = [np.rot90(v, -k, axes=(1, 2)) for v, (_, k) in zip(y, views)]
+    y = np.mean([v[:, :, ::-1] if f else v for v, (f, _) in zip(y, views)], axis=0)
     return y[0], y[1]
 
 

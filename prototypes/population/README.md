@@ -17,6 +17,10 @@ cannot measure the bias of the rest; but it removes most of it). With a random s
 grains is 14.9% off at 10 checked; adding the model's reading of the others (prediction-powered inference) 10.9%, and
 weighing the bias against what other movies showed 7.8%, its 95% intervals holding 94% of the time.
 
+Other orders were no better (after 10 checks, error of the median length, growth and T50 and of the mean length and
+growth, averaged: least sure first 5.2%, least sure weighted by length 7.6%, longest first 8.8%, shortest first 6.6%,
+random 7.6%; the same ranking with 0.10.0's readings, 8.9% against 12.1-14.2%).
+
 **Ranges round the numbers** (`error_bars.py`; in the package as `sparsetrack/error_bars.py`, in the app from 10 checked
 grains on): the unchecked grains filled in many times with errors the model made on other movies' grains of like
 confidence. Leaving one movie out, the app's list checked in order:
