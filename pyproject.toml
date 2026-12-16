@@ -11,6 +11,7 @@ requires-python = ">=3.10,<3.15"
 license = "LicenseRef-Brown-University"
 license-files = ["LICENSE"]
 dependencies = [
+  "imageio-ffmpeg==0.6.0",
   "wxPython==4.2.1",
   "numpy==2.2.6",
   "opencv-contrib-python==5.0.0.93",

@@ -148,6 +148,8 @@ def main(argv=None) -> int:
     ap.add_argument("--flatfield", action=argparse.BooleanOptionalAction, default=True,
                     help="even out uneven illumination before finding grains (default)")
     args = ap.parse_args(argv)
+    from .system import keep_awake
+    keep_awake()
     try:
         run(Path(args.run), Path(args.movie).expanduser() if args.movie else None, args.flatfield)
     except Exception as exc:  # noqa: BLE001 - reported to the window

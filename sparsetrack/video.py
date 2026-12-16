@@ -1,18 +1,41 @@
-"""Access to movie files through ffmpeg/ffprobe: their keyframes (the default), or every k-th frame."""
+"""Access to movie files through ffmpeg: their keyframes (the default), or every k-th frame.
+
+ffmpeg is the machine's own where there is one, else the one that comes with the ``imageio-ffmpeg`` package (a single
+file, which the packaged app carries). That one has no ffprobe, so a movie can also be probed with ffmpeg alone
+(``_probe_ffmpeg``): the same numbers, read from its ``showinfo`` filter."""
 
 from __future__ import annotations
 
 import json
+import os
+import re
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
 
 import numpy as np
 
-FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
-FFPROBE = shutil.which("ffprobe") or "ffprobe"
+
+def _find_ffmpeg() -> str:
+    """The ffmpeg to use: the packaged app always its own, else the machine's, else the Python package's."""
+    own = None
+    try:
+        import imageio_ffmpeg
+        own = imageio_ffmpeg.get_ffmpeg_exe()
+    except (ImportError, RuntimeError):
+        pass
+    if getattr(sys, "frozen", False) and own:
+        return own
+    return shutil.which("ffmpeg") or own or "ffmpeg"
+
+
+FFMPEG = _find_ffmpeg()
+FFPROBE = None if getattr(sys, "frozen", False) else shutil.which("ffprobe")
+# no console window flashing up for every call on Windows
+QUIET = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
 
 @dataclass(frozen=True)
@@ -46,6 +69,8 @@ def keyframe_indices(timestamps: list[str], fps: float) -> tuple[int, ...]:
 
 def probe(path: str | Path) -> MovieInfo:
     path = str(path)
+    if FFPROBE is None:
+        return _probe_ffmpeg(path)
     stream = json.loads(subprocess.run(
         [FFPROBE, "-v", "error", "-select_streams", "v:0",
          "-show_entries", "stream=width,height,nb_frames,r_frame_rate", "-of", "json", path],
@@ -59,6 +84,31 @@ def probe(path: str | Path) -> MovieInfo:
     keyframes = keyframe_indices(stamps, fps)
     n_frames = int(stream.get("nb_frames") or 0) or (keyframes[-1] + 1)
     return MovieInfo(path, int(stream["width"]), int(stream["height"]), n_frames, fps, keyframes)
+
+
+def count_frames(path: str | Path) -> int | None:
+    """The number of frames in a movie's video stream (its packets counted by ffmpeg, nothing decoded)."""
+    out = subprocess.run([FFMPEG, "-hide_banner", "-nostdin", "-i", str(path), "-map", "0:v:0", "-c", "copy",
+                          "-f", "null", "-"], capture_output=True, encoding="utf-8", errors="replace", **QUIET).stderr
+    found = re.findall(r"frame=\s*(\d+)", out)
+    return int(found[-1]) if found and int(found[-1]) > 0 else None
+
+
+def _probe_ffmpeg(path: str) -> MovieInfo:
+    """``probe`` without ffprobe: every keyframe through ffmpeg's showinfo filter, which prints the stream's time base
+    and frame rate, and each frame's time stamp (a whole number of time-base units) and size."""
+    run = subprocess.run([FFMPEG, "-hide_banner", "-nostdin", "-skip_frame", "nokey", "-copyts", "-i", path,
+                          "-map", "0:v:0", "-vf", "showinfo", "-fps_mode", "passthrough", "-f", "null", "-"],
+                         capture_output=True, encoding="utf-8", errors="replace", **QUIET)
+    head = re.search(r"config in time_base: (\d+)/(\d+), frame_rate: (\d+)/(\d+)", run.stderr)
+    frames = re.findall(r"\] n:\s*\d+ pts:\s*(-?\d+|NOPTS) .*? s:(\d+)x(\d+) ", run.stderr)
+    if head is None or not frames:
+        last = next((x.strip() for x in reversed(run.stderr.splitlines()) if x.strip()), "no video in it")
+        raise RuntimeError(f"this movie could not be read: {last}")
+    tb, fps = int(head[1]) / int(head[2]), int(head[3]) / int(head[4])
+    keyframes = keyframe_indices([repr(int(pts) * tb) for pts, _, _ in frames if pts != "NOPTS"], fps)
+    n_frames = count_frames(path) or (keyframes[-1] + 1)
+    return MovieInfo(path, int(frames[0][1]), int(frames[0][2]), n_frames, fps, keyframes)
 
 
 def iter_keyframes(info: MovieInfo, crop: tuple[int, int, int, int] | None = None
@@ -75,7 +125,7 @@ def iter_keyframes(info: MovieInfo, crop: tuple[int, int, int, int] | None = Non
     cmd = [FFMPEG, "-v", "error", "-skip_frame", "nokey", "-i", info.path, *filters,
            "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-"]
     size = width * height
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, **QUIET)
     decoded = 0
     try:
         for frame in info.keyframes:
@@ -108,7 +158,7 @@ def iter_frames(info: MovieInfo, every: int = 1, crop: tuple[int, int, int, int]
            "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-"]
     size = width * height
     expected = -(-info.n_frames // every)
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, **QUIET)
     decoded = 0
     try:
         while decoded < expected:

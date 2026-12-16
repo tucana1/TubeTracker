@@ -7,6 +7,7 @@ import wx
 import wx.html
 
 from . import theme
+from .system import keys as shortcuts
 
 SECTIONS = ("start", "movie", "timeline", "checking", "corrections", "numbers", "files", "keys")
 
@@ -25,7 +26,7 @@ def page_html(fg, bg, accent) -> str:
 
     S = theme.STATE
     keys = "".join(f"<tr><td align=right><b>{k}</b></td><td>&nbsp;&nbsp;{v}</td></tr>" for k, v in KEYS)
-    return f"""<html><body bgcolor="{bg}" text="{fg}" link="{accent}">
+    return shortcuts(f"""<html><body bgcolor="{bg}" text="{fg}" link="{accent}">
 <font size=2>
 <p><a href="#start">Getting started</a> &middot; <a href="#movie">The movie</a> &middot;
 <a href="#timeline">Timeline</a> &middot; <a href="#checking">Checking</a> &middot;
@@ -179,7 +180,7 @@ the folder's <i>earlier</i> folder.</p>
 
 <a name="keys"></a><h3>Keys</h3>
 <table cellspacing=2 cellpadding=0>{keys}</table>
-</font></body></html>"""
+</font></body></html>""")
 
 
 class HelpFrame(wx.Frame):

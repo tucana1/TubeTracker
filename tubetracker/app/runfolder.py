@@ -18,15 +18,14 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 import time
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
-DEFAULT_RUNS_ROOT = REPO / "runs" / "sparsetrack"
+from .system import DEFAULT_RUNS_ROOT, REPO
+
 MOVIE_SUFFIXES = (".mp4", ".avi", ".mov", ".m4v", ".mkv", ".mpg", ".mpeg", ".wmv")
 SETUP_SCHEMA = "tubetracker.setup.v1"
 SETUP_FIELDS = ("duration_s", "s_per_frame", "um_per_px", "sample_id", "genotype", "replicate", "notes", "flatfield",
@@ -114,7 +113,7 @@ class RunFolder:
     def save_setup(self, values: dict) -> dict:
         """Merge ``values`` into the setup (unknown keys are ignored) and write it; returns the setup."""
         setup = self.load_setup()
-        for key in ("movie", "movie_name", "n_frames", *SETUP_FIELDS):
+        for key in ("movie", "movie_name", "movie_size", "n_frames", *SETUP_FIELDS):
             if key in values:
                 setup[key] = values[key]
         setup.update(schema=SETUP_SCHEMA, updated=time.strftime("%Y-%m-%dT%H:%M:%S"))
@@ -188,6 +187,18 @@ class RunFolder:
         """Whether a person saved this movie's setup (it may leave the duration blank: times then stay in frames)."""
         return bool(self.load_setup().get("setup_done"))
 
+    def is_of_another_movie(self, movie: Path) -> bool:
+        """Whether this folder belongs to a different movie file than ``movie`` (a copy, or the same file moved, is
+        the same movie: judged by its size)."""
+        setup = self.load_setup()
+        known, size = setup.get("movie"), setup.get("movie_size")
+        try:
+            if size is None and known and Path(known).exists():
+                size = Path(known).stat().st_size
+            return size is not None and movie.is_file() and movie.stat().st_size != size
+        except OSError:
+            return False
+
     # ---- listing ---------------------------------------------------------------------
     def listing(self) -> dict:
         """What the start screen lists for this folder, from small files only (no predictions are read)."""
@@ -216,7 +227,11 @@ def folder_for(path: str | Path, runs_root: str | Path = DEFAULT_RUNS_ROOT) -> R
         if p.name == "analysis" and (p / "predictions.json").exists():
             return RunFolder(p.parent)
         return RunFolder(p)
-    return RunFolder(Path(runs_root) / safe_name(p.stem))
+    for i in range(1, 1000):  # another movie of the same name (from another folder) gets a folder of its own
+        folder = RunFolder(Path(runs_root) / (safe_name(p.stem) + (f"-{i}" if i > 1 else "")))
+        if not folder.is_of_another_movie(p):
+            break
+    return folder
 
 
 def looks_like_run(p: Path) -> bool:
@@ -234,28 +249,20 @@ def find_runs(runs_root: str | Path = DEFAULT_RUNS_ROOT) -> list[RunFolder]:
 
 
 def movie_frame_count(path: str | Path) -> int | None:
-    """A movie's number of frames (ffprobe's stream count, else OpenCV's), without decoding it."""
-    ffprobe = shutil.which("ffprobe")
-    if ffprobe:
-        try:
-            out = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
+    """A movie's number of frames, without decoding it: what ffprobe says the file holds, else its frames counted."""
+    from sparsetrack.video import FFPROBE, count_frames
+    try:
+        if FFPROBE:
+            out = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries",
                                   "stream=nb_frames", "-of", "csv=p=0", str(path)],
                                  capture_output=True, text=True, timeout=30).stdout.strip().split(",")[0]
             if out.isdigit() and int(out) > 0:
                 return int(out)
-        except (OSError, subprocess.SubprocessError):
-            pass
-    try:
-        import cv2
-        cap = cv2.VideoCapture(str(path))
-        n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-        cap.release()
-        return n if n > 0 else None
-    except Exception:  # noqa: BLE001 - a movie OpenCV cannot read: the count stays unknown
+        return count_frames(path)
+    except (OSError, subprocess.SubprocessError):
         return None
 
 
-# ---- the lab's defaults, remembered across movies --------------------------------------
 def load_prefs(runs_root: str | Path) -> dict:
     """The last pixel size used (and similar), else the lab's calibration.json (the command-line launcher's)."""
     prefs = {}

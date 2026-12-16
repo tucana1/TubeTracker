@@ -13,7 +13,7 @@ from . import theme
 from .canvas import GrainView
 from .charts import GrowthCurve
 from .overlay import EMERGED, MIN_TUBE_PX, state_at
-from .runfolder import REPO
+from .system import FROZEN, REPO, keys
 
 STATE_WORDS = {"germinated": "germinated", "notyet": "not yet germinated", "never": "never germinated",
                "lost": "lost", "excluded": "excluded", "unobservable": "not readable"}
@@ -43,6 +43,11 @@ def fmt_secs(s: float) -> str:
 class StartPanel(wx.Panel):
     """No movie open: open one, or pick one analysed before."""
 
+    STEPS = (("Open a movie", "Press Open Movie, or drop the file on this window. Type how long the recording took."),
+             ("Let it run", "Every grain is found and every tube followed, on this computer. A long movie takes a while;\n"
+                            "the window shows how far it is, and you can use the computer meanwhile."),
+             ("Check and export", "The app shows you the readings it is least sure of. Put right what is wrong, then\n"
+                                  "press Export: a table per grain, growth curves and the germination curve."))
     COLS = (("Movie", 300), ("Sample", 200), ("Genotype", 100), ("Rep.", 50), ("Status", 150), ("Changed", 130))
 
     def __init__(self, parent, ctl):
@@ -64,12 +69,31 @@ class StartPanel(wx.Panel):
         self.open_movie.SetDefault()
         self.open_folder = wx.Button(self, label="Open Analysis Folder...")
         buttons.Add(self.open_movie, 0, wx.RIGHT, 8)
-        buttons.Add(self.open_folder, 0)
+        buttons.Add(self.open_folder, 0, wx.RIGHT, 8)
+        self.example = wx.Button(self, label="Try the Example")
+        self.example.SetToolTip("A small computer-drawn movie: see what the app does, in a few minutes")
+        buttons.Add(self.example, 0)
         outer.Add(buttons, 0, wx.LEFT | wx.TOP, 24)
         self.hint = wx.StaticText(self, label="")
         self.hint.SetForegroundColour(theme.muted_fg())
         outer.Add(self.hint, 0, wx.LEFT | wx.TOP, 24)
-        lab = wx.StaticText(self, label="Movies")
+        self.steps = wx.Panel(self)  # a first start: how it goes, until there is a movie to list
+        bg(self.steps)
+        grid = wx.FlexGridSizer(cols=2, vgap=14, hgap=14)
+        for i, (what, how) in enumerate(self.STEPS, start=1):
+            number = wx.StaticText(self.steps, label=str(i))
+            number.SetFont(theme.font(20, bold=True))
+            number.SetForegroundColour(theme.muted_fg())
+            words = wx.BoxSizer(wx.VERTICAL)
+            head_ = wx.StaticText(self.steps, label=what)
+            head_.SetFont(theme.font(13, bold=True))
+            words.Add(head_, 0, wx.BOTTOM, 2)
+            words.Add(wx.StaticText(self.steps, label=how), 0)
+            grid.Add(number, 0)
+            grid.Add(words, 0)
+        self.steps.SetSizer(grid)
+        outer.Add(self.steps, 0, wx.LEFT | wx.TOP, 24)
+        self.movies = lab = wx.StaticText(self, label="Movies")
         lab.SetFont(theme.font(13, bold=True))
         outer.AddSpacer(18)
         outer.Add(lab, 0, wx.LEFT, 24)
@@ -89,6 +113,7 @@ class StartPanel(wx.Panel):
         self.SetSizer(outer)
         self.open_movie.Bind(wx.EVT_BUTTON, lambda e: ctl.on_open_movie())
         self.open_folder.Bind(wx.EVT_BUTTON, lambda e: ctl.on_open_folder())
+        self.example.Bind(wx.EVT_BUTTON, lambda e: ctl.on_example())
         self.open_btn.Bind(wx.EVT_BUTTON, lambda e: self._open_selected())
         self.compare_btn.Bind(wx.EVT_BUTTON, lambda e: ctl.on_compare())
         self.list.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda e: self._open_selected())
@@ -114,10 +139,16 @@ class StartPanel(wx.Panel):
         if 0 <= sel < len(runs):
             self.list.Select(sel)
         root = Path(runs_root)
-        shown = root.relative_to(REPO) if REPO in root.parents else root
+        shown = root.relative_to(REPO) if not FROZEN and REPO in root.parents else \
+            f"~/{root.relative_to(Path.home())}" if Path.home() in root.parents else root
         self.where.SetLabel(f"{len(runs)} in {shown}")
         self.hint.SetLabel("Open a movie to analyse it, or double-click one below to see its analysis." if runs else
-                           "Open a movie to analyse it. Its analysis is kept, and listed here.")
+                           "Measures pollen germination and tube growth in time-lapse movies.")
+        self.steps.Show(not runs)
+        self.example.Show(len(runs) < 3 and self.ctl.has_example)
+        for w in (self.movies, self.list, self.where, self.open_btn, self.compare_btn):
+            w.Show(bool(runs))
+        self.Layout()
         self.open_btn.Enable(bool(runs))
         self.compare_btn.Enable(sum(1 for r in runs if r["analysed"]) >= 1)
 
@@ -427,7 +458,7 @@ class SidePanel(wx.Panel):
         top = wx.BoxSizer(wx.HORIZONTAL)
         for key, text, tip, prop in (("confirm", "Confirm (Enter)", "What is shown is right: mark the grain checked "
                                       "and go to the next", 3),
-                                     ("undo", "Undo", "Take back the last correction (Cmd-Z)", 1)):
+                                     ("undo", "Undo", keys("Take back the last correction (Cmd-Z)"), 1)):
             b = wx.Button(p, label=text)
             b.SetToolTip(tip)
             b.Bind(wx.EVT_BUTTON, lambda e, k=key: self.ctl.on_action(k))

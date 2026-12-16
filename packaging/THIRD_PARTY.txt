@@ -1,0 +1,13 @@
+TubeTracker carries these programs and libraries, each under its own licence:
+
+  FFmpeg 7.1       reads the movies; a separate program, under the GNU GPL v3 (or later)
+                   licence: https://www.gnu.org/licenses/gpl-3.0.html
+                   source:  https://ffmpeg.org/releases/  (builds: https://github.com/imageio/imageio-binaries)
+  PyTorch          BSD-style         https://github.com/pytorch/pytorch
+  NumPy, SciPy     BSD               https://numpy.org  https://scipy.org
+  OpenCV           Apache 2.0        https://opencv.org
+  scikit-image     BSD               https://scikit-image.org
+  Matplotlib       Matplotlib (PSF-style)  https://matplotlib.org
+  wxPython         wxWindows Library Licence  https://wxpython.org
+  Python           PSF               https://www.python.org
+  imageio-ffmpeg   BSD               https://github.com/imageio/imageio-ffmpeg

@@ -3,18 +3,16 @@
 TubeTracker is a research prototype for pollen germination time-lapse movies:
 per grain, detect when a tube emerges and measure the tube's length over time.
 
-## For the lab: the TubeTracker app
+## Download the app
 
-**Setup, once per Mac** (Python 3.10-3.14 and Homebrew):
+| | | if it is blocked |
+|---|---|---|
+| **[Mac](https://github.com/tucana1/TubeTracker/releases/latest/download/TubeTracker-Mac.dmg)** (Apple silicon, macOS 14+) | open it, drag TubeTracker onto Applications | System Settings > Privacy & Security > Open Anyway |
+| **[Windows](https://github.com/tucana1/TubeTracker/releases/latest/download/TubeTracker-Windows.exe)** (10, 11) | run it | More info > Run anyway |
 
-```bash
-brew install ffmpeg                    # reads the movies' keyframes
-python3 -m venv .venv
-.venv/bin/pip install -e ".[cnn]"      # SparseTrack and its tube network (torch)
-```
+Press **Try the Example**, or **Open Movie**. Analyses are kept in the `TubeTracker` folder in your home folder.
 
-**Open it** by double-clicking `TubeTracker.command` (or `./Start_TubeTracker_local`, or
-`.venv/bin/python -m tubetracker`). Everything happens in its window:
+## Using it
 
 1. **Open** a movie (File > Open Movie, or drop it on the window; .mp4 or .avi), or one analysed before from the
    start screen.
@@ -41,6 +39,11 @@ python3 -m venv .venv
    model's confidence, whether you checked it, the sample's metadata), `results/growth.csv` (length at every
    time), `germination.png` (with T50) and `growth_curves.png`. File > Results shows the same in the app;
    File > Compare Movies puts several movies side by side (`runs/sparsetrack/summary/`).
+
+**From the source** (for development; Python 3.10-3.14): `python3 -m venv .venv`, then
+`.venv/bin/pip install -e ".[cnn]"`, then double-click `TubeTracker.command` (or `.venv/bin/python -m tubetracker`).
+Analyses then go to `runs/sparsetrack/`. The packaged app is built, tried and published by `.github/workflows/app.yml`
+when a tag `app-<version>` is pushed (`packaging/`; the version is in `tubetracker/app/__init__.py`).
 
 Each movie has a folder `runs/sparsetrack/<movie name>/`: `setup.json`, `cache/` (keyframe bins, grain census),
 `analysis/` (SparseTrack's `predictions.json` and tables), `review/review_labels.json` (your checks, in the

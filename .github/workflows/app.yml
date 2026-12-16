@@ -1,0 +1,85 @@
+# Builds the TubeTracker app for Mac and Windows, checks each finished app by pressing its own buttons
+# (packaging/selftest.py), and publishes both on the releases page when the tag is app-<version>
+# (app-<version>-rc<n> builds and checks only).
+name: app
+on:
+  push:
+    tags: ["app-*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Mac, os: macos-14, file: TubeTracker-Mac.dmg}
+          - {name: Windows, os: windows-2022, file: TubeTracker-Windows.exe}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.10", cache: pip, cache-dependency-path: pyproject.toml}
+      - name: Install what goes into the app
+        run: |
+          python -m pip install -q -e ".[cnn]" pyinstaller==6.22.3 pillow
+          if [ "$RUNNER_OS" = macOS ]; then python -m pip install -q dmgbuild==1.6.7; fi
+      - name: Build the app
+        run: python -m PyInstaller --noconfirm packaging/TubeTracker.spec
+      - name: Package (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict dist/TubeTracker.app
+          dmgbuild -s packaging/dmg_settings.py TubeTracker dist/TubeTracker-Mac.dmg
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          version=$(python -c "from tubetracker.app import VERSION; print(VERSION)")
+          command -v iscc >/dev/null || choco install innosetup -y --no-progress
+          PATH="$PATH:/c/Program Files (x86)/Inno Setup 6" MSYS2_ARG_CONV_EXCL='*' iscc /Qp "/DAppVersion=$version" packaging/windows.iss
+      - name: Install it as a person would, and try it
+        env: {PYTHONHOME: "", PYTHONPATH: ""}
+        run: |
+          mkdir -p check/runs
+          if [ "$RUNNER_OS" = macOS ]; then
+            hdiutil attach -nobrowse -mountpoint /tmp/tt dist/TubeTracker-Mac.dmg
+            cp -R /tmp/tt/TubeTracker.app /Applications/
+            hdiutil detach /tmp/tt
+            rm -rf dist/TubeTracker dist/TubeTracker.app
+            env -i HOME="$HOME" PATH=/usr/bin:/bin TMPDIR="$TMPDIR" /Applications/TubeTracker.app/Contents/MacOS/TubeTracker --selftest "$PWD/check/report.json" "$PWD/check/runs" || true
+          else
+            MSYS2_ARG_CONV_EXCL='*' ./dist/TubeTracker-Windows.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+            rm -rf dist/TubeTracker
+            PATH="/c/Windows/System32" "$LOCALAPPDATA/Programs/TubeTracker/TubeTracker.exe" --selftest "$(cygpath -w "$PWD/check/report.json")" "$(cygpath -w "$PWD/check/runs")" || true
+          fi
+          cat check/report.json
+          python -c "import json, sys; sys.exit(not json.load(open('check/report.json'))['ok'])"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-${{ matrix.name }}
+          path: |
+            check/*.json
+            check/*.png
+            check/runs/*/worker.log
+            check/runs/*/results
+      - uses: actions/upload-artifact@v4
+        with: {name: "${{ matrix.file }}", path: "dist/${{ matrix.file }}", compression-level: 0}
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/app-') && !contains(github.ref, 'rc')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {pattern: "TubeTracker-*", merge-multiple: true, path: dist}
+      - name: Publish
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          version=${GITHUB_REF_NAME#app-}
+          gh release create "$GITHUB_REF_NAME" dist/TubeTracker-Mac.dmg dist/TubeTracker-Windows.exe \
+            --title "TubeTracker $version" --notes-file packaging/RELEASE_NOTES.md --latest

@@ -9,6 +9,7 @@ from .charts import Plot
 from .overlay import EMERGED
 from .panels import bg
 from .runfolder import sample_name
+from .system import keys
 
 PALETTE = theme.PALETTE
 
@@ -160,7 +161,7 @@ KEYS = (("Space", "Play / pause"), ("Left, Right", "Previous / next time (Shift:
         ("G", "Growth view on / off"), ("F", "Fit the field"), ("Z", "Zoom to the grain"), ("I", "Names on / off"),
         ("Enter", "Confirm the grain"), ("O", "Onset here"), ("Shift-O", "Never germinated"), ("T", "Set the tip"),
         ("D", "Draw the tube (Enter saves)"), ("B", "Burst or gone here"), ("X", "Not a grain (again: include)"),
-        ("K", "Clump"), ("U", "Back to the model's answer"), ("Cmd-Z", "Undo"),
+        ("K", "Clump"), ("U", "Back to the model's answer"), (keys("Cmd-Z"), "Undo"),
         ("Backspace", "Take back a point while drawing"), ("=, -", "Zoom in / out"),
         ("Esc", "Cancel the tool, else back to the movie's numbers"), ("F1, ?", "Help"))
 
@@ -218,7 +219,7 @@ class ResultsFrame(wx.Frame):
         self.note.SetForegroundColour(theme.muted_fg())
         row.Add(self.note, 1, wx.ALIGN_CENTER_VERTICAL)
         self.show_folder = wx.Button(p, label="Show Folder")
-        self.show_folder.SetToolTip("Open the results folder in the Finder")
+        self.show_folder.SetToolTip(keys("Open the results folder in the Finder"))
         row.Add(self.show_folder, 0, wx.RIGHT, 8)
         export = wx.Button(p, label="Export")
         export.SetToolTip("Write the tables and figures to the movie's results folder")
@@ -283,9 +284,9 @@ class ResultsFrame(wx.Frame):
         about = [sm.get("detail") or "", "Confidence: the model's, where it is least sure. Checked: what a person "
                                          "did with the grain."]
         if not u.timed:
-            about.append("Give the real time the recording took in Settings (Cmd-,) for times in minutes.")
+            about.append(keys("Give the real time the recording took in Settings (Cmd-,) for times in minutes."))
         if not u.scaled:
-            about.append("Give the pixel size in Settings (Cmd-,) for lengths in µm.")
+            about.append(keys("Give the pixel size in Settings (Cmd-,) for lengths in µm."))
         self.about.SetLabel(" ".join(about))
         self.about.Wrap(max(self.GetClientSize()[0] - 40, 400))
         exists = d.folder.results.exists()

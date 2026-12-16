@@ -30,11 +30,19 @@ from .guide import HelpFrame
 from .jobs import JobManager
 from .overlay import EMERGED, MIN_TUBE_PX, needs_check, pos_at, state_at, tube_at
 from .panels import AnalysisPanel, SidePanel, StartPanel, bg
-from .runfolder import DEFAULT_RUNS_ROOT, REPO, MOVIE_SUFFIXES, RunFolder, find_runs, folder_for, is_movie, \
+from .runfolder import DEFAULT_RUNS_ROOT, MOVIE_SUFFIXES, RunFolder, find_runs, folder_for, is_movie, \
     load_prefs, looks_like_run, movie_frame_count, save_prefs
+from .system import FILE_MANAGER, FROZEN, MAC, REPO, keys, reveal, working_dir
 
 ICON = Path(__file__).with_name("icon.svg")
+EXAMPLE_SETUP = {"duration_s": 6 * 3600.0, "um_per_px": 0.65, "sample_id": "Example", "notes": "Computer-drawn."}
 MODES = (("n", "Movie"), ("h", "Contrast"), ("g", "Growth"))
+
+
+def example_movie() -> Path | None:
+    """The computer-drawn movie to try the app on (``packaging/make_example.py``); None where there is none."""
+    movie = (Path(sys._MEIPASS) if FROZEN else REPO / "packaging") / "example" / "Example_movie.mp4"
+    return movie if movie.exists() else None
 
 
 class Legend(Drawn):
@@ -130,6 +138,7 @@ class MainFrame(wx.Frame):
         self.pool = ThreadPoolExecutor(max_workers=2)
         self._pending_prefetch = set()
         self._icons = None
+        self.has_example = example_movie() is not None
         self.SetMinSize((1100, 700))
         self.SetIcons(self.icons())
         self._menus()
@@ -189,7 +198,7 @@ class MainFrame(wx.Frame):
         add(f, "open", "Open Movie...\tCtrl+O", self.on_open_movie)
         add(f, "open_folder", "Open Analysis Folder...\tCtrl+Shift+O", self.on_open_folder)
         add(f, "close", "Close Movie\tCtrl+W", self.close_movie)
-        add(f, "finder", "Show in Finder", lambda: reveal(self.folder.root) if self.folder else None)
+        add(f, "finder", f"Show in {FILE_MANAGER}", lambda: reveal(self.folder.root) if self.folder else None)
         f.AppendSeparator()
         add(f, "results", "Results...\tCtrl+R", self.on_results)
         add(f, "export", "Export Results\tCtrl+E", self.on_export)
@@ -243,9 +252,10 @@ class MainFrame(wx.Frame):
         add(c, "undo", "Undo\tCtrl+Z", lambda: self.on_action("undo"))
         add(c, "revert", "Back to Model's Answer (U)", lambda: self.on_action("revert"))
         mb.Append(c, "Grain")
-        t = wx.Menu()
-        add(t, "legacy", "Old Manual Pipeline...", self.on_legacy)
-        mb.Append(t, "Tools")
+        if not FROZEN:  # the packaged app carries SparseTrack only
+            t = wx.Menu()
+            add(t, "legacy", "Old Manual Pipeline...", self.on_legacy)
+            mb.Append(t, "Tools")
         h = wx.Menu()
         add(h, "help", "TubeTracker Help\tF1", self.on_help)
         add(h, "keys", "Keyboard Shortcuts", lambda: ShortcutsDialog(self).ShowModal())
@@ -365,6 +375,17 @@ class MainFrame(wx.Frame):
             if dlg.ShowModal() == wx.ID_OK:
                 self.open_path(dlg.GetPath())
 
+    def on_example(self):
+        """The example movie, set up and analysed without a question asked."""
+        movie = example_movie()
+        folder = folder_for(movie, self.runs_root)
+        if not folder.is_setup():
+            folder.save_setup({"movie": str(movie), "movie_name": "Example", "movie_size": movie.stat().st_size,
+                               "n_frames": movie_frame_count(movie), **EXAMPLE_SETUP, "setup_done": True})
+        self.open_path(movie)
+        if not folder.has_analysis() and not self._busy(folder):
+            self.on_analyse()
+
     def open_path(self, path):
         p = Path(path).expanduser()
         if not p.exists():
@@ -377,7 +398,7 @@ class MainFrame(wx.Frame):
         if p.is_file() and is_movie(p):
             setup = folder.load_setup()
             if setup.get("movie") != str(p.resolve()) or not setup.get("n_frames"):
-                folder.save_setup({"movie": str(p.resolve()), "movie_name": p.name,
+                folder.save_setup({"movie": str(p.resolve()), "movie_name": p.name, "movie_size": p.stat().st_size,
                                    "n_frames": folder.n_frames() or setup.get("n_frames") or movie_frame_count(p)})
         self.close_movie()
         self.folder = folder
@@ -551,8 +572,8 @@ class MainFrame(wx.Frame):
         self.line.SetToolTip(self.summary.get("detail") or "")
         warns = d.warnings()
         if not d.units.timed:
-            warns.insert(0, {"text": "times in frames", "detail": "Give the real time the recording took in Settings "
-                                                                  "(Cmd-,) to see times in minutes."})
+            warns.insert(0, {"text": "times in frames", "detail": keys(
+                "Give the real time the recording took in Settings (Cmd-,) to see times in minutes.")})
         self.warn.SetLabel("  ·  ".join(w["text"] for w in warns))
         self._fit_warn()
         self.warn.SetToolTip("\n\n".join(w.get("detail") or w["text"] for w in warns))
@@ -711,7 +732,7 @@ class MainFrame(wx.Frame):
     def all_checked(self):
         if not any(not c["done"] for c in self.checks):
             self.deselect()
-            self.notice("Every grain to check has been looked at. Export (Cmd-E) writes the results.", ok=True)
+            self.notice(keys("Every grain to check has been looked at. Export (Cmd-E) writes the results."), ok=True)
 
     def goto_check(self, direction: int):
         items = self.checks
@@ -775,7 +796,7 @@ class MainFrame(wx.Frame):
 
     def undo_words(self) -> str:
         last = self.reviewer.last() if self.can_undo() else None
-        return f"Take back {self.UNDO_WORDS.get(last[1], last[1])} on {last[0]} (Cmd-Z)" if last else \
+        return f"Take back {self.UNDO_WORDS.get(last[1], last[1])} on {last[0]} ({keys('Cmd-Z')})" if last else \
             "Nothing to take back"
 
     def set_tool(self, tool):
@@ -965,13 +986,15 @@ class MainFrame(wx.Frame):
         reveal(out["folder"])
 
     def on_legacy(self):
-        subprocess.Popen([sys.executable, "-m", "tubetracker", "--legacy"], cwd=str(REPO))
+        subprocess.Popen([sys.executable, "-m", "tubetracker", "--legacy"], cwd=working_dir())
 
     def on_about(self):
         info = wx.adv.AboutDialogInfo()
         info.SetName("TubeTracker")
         from sparsetrack import __version__
-        info.SetVersion(f"SparseTrack {__version__}")
+
+        from . import VERSION
+        info.SetVersion(f"{VERSION} (SparseTrack {__version__})")
         info.SetDescription("Pollen germination and tube growth in time-lapse movies.")
         bmp = self.icon_bitmap(96)
         if bmp:
@@ -1108,12 +1131,6 @@ class MainFrame(wx.Frame):
         bmp.SaveFile(str(path), wx.BITMAP_TYPE_PNG)
 
 
-def reveal(path) -> None:
-    """Show a file or folder in the Finder (macOS)."""
-    if sys.platform == "darwin":
-        subprocess.Popen(["open", str(path)])
-
-
 def parse_args(argv=None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(prog="TubeTracker", description="Pollen germination movies: analyse, check, export.")
     ap.add_argument("paths", nargs="*", help="a movie or analysis folder to open")
@@ -1127,7 +1144,7 @@ def open_window(args: argparse.Namespace) -> MainFrame:
     """The main window, shown, with the Dock icon, opening ``args.paths[0]`` once the event loop runs."""
     frame = MainFrame(args.runs)
     frame.Show()
-    if sys.platform == "darwin":
+    if MAC:
         try:  # the Dock icon
             bmp = frame.icon_bitmap(256)
             if bmp:

@@ -9,16 +9,13 @@ from __future__ import annotations
 
 import itertools
 import json
-import os
-import signal
 import subprocess
-import sys
 import threading
 import time
 from collections import deque
 from pathlib import Path
 
-from .runfolder import REPO
+from .system import start_process, stop_process, worker_program
 
 PHASES = ("probe", "prepare", "register", "census", "maps", "speed", "grains", "finish", "done")
 PHASE_LABELS = {"probe": "Read the movie", "prepare": "Read its keyframes", "register": "Register the frames",
@@ -92,7 +89,7 @@ class JobManager:
 
     @staticmethod
     def worker_command(job: Job) -> list[str]:
-        cmd = [sys.executable, "-u", "-m", "tubetracker.app.worker", "--run", job.folder]
+        cmd = [*worker_program(), "--run", job.folder]
         if job.movie:
             cmd += ["--movie", job.movie]
         cmd.append("--flatfield" if job.flatfield else "--no-flatfield")
@@ -123,18 +120,15 @@ class JobManager:
 
     def _run(self, job: Job) -> None:
         job.state, job.started, job.label = "running", time.time(), "Starting"
-        env = {**os.environ, "PYTHONUNBUFFERED": "1"}
         try:
-            job.proc = subprocess.Popen(self.command(job), cwd=str(REPO), stdout=subprocess.PIPE,
-                                        stderr=subprocess.STDOUT, text=True, bufsize=1, env=env,
-                                        start_new_session=True)
+            job.proc = start_process(self.command(job))
         except OSError as exc:
             job.state, job.error, job.finished = "failed", f"could not start the analysis: {exc}", time.time()
             return
         try:
             path = worker_log_path(job.folder)
             path.parent.mkdir(parents=True, exist_ok=True)
-            logfile = open(path, "a")
+            logfile = open(path, "a", encoding="utf-8")
             logfile.write(f"\n=== analysis started {time.strftime('%Y-%m-%d %H:%M:%S')} ===\n")
         except OSError:
             logfile = None
@@ -177,7 +171,7 @@ class JobManager:
         elif job.state == "running" and job.proc is not None:
             job.cancelled = True
             job.label = "Stopping"
-            stop(job.proc)
+            stop_process(job.proc)
         return job
 
     def status(self) -> dict:
@@ -199,24 +193,7 @@ class JobManager:
         for j in list(self.jobs):
             if j.state == "running" and j.proc is not None:
                 j.cancelled = True
-                stop(j.proc)
-
-
-def stop(proc: subprocess.Popen, grace: float = 5.0) -> None:
-    """Stop a worker and everything it started (its process group): politely, then for good."""
-    try:
-        os.killpg(proc.pid, signal.SIGTERM)
-    except (ProcessLookupError, PermissionError):
-        return
-    def later():
-        try:
-            proc.wait(grace)
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
-    threading.Thread(target=later, daemon=True).start()
+                stop_process(j.proc)
 
 
 def worker_log_path(folder: str | Path) -> Path:

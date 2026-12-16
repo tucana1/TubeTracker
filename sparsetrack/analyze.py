@@ -1728,7 +1728,8 @@ class _GrainReader:
         if prob is not None:
             from . import learned
             learned.drawn_check(res, prob, meta, p)
-        cv2.imwrite(str(self.out_dir / "diagnostics" / f"{g['id']}.png"), _diagnostic(res, meta["frames_per_bin"]))
+        (self.out_dir / "diagnostics" / f"{g['id']}.png").write_bytes(  # (imwrite fails on accented paths on Windows)
+            cv2.imencode(".png", _diagnostic(res, meta["frames_per_bin"]))[1])
         res.pop("_diag", None)
         return res, (f"{g['id']}: {res['status']:<20} onset {str(res.get('onset_frame')):>6}  "
                      f"final {res.get('final_length_px', 0):6.1f} px  {' '.join(res['flags'])}")
