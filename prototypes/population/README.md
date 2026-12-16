@@ -35,3 +35,23 @@ confidence. Leaving one movie out, the app's list checked in order:
 
 Four movies is few, and nothing here was tuned on them (the settings were the first tried). With nothing checked a
 crowded movie can be worse than any seen before, so no range is shown then.
+
+## Onsets (16 Dec 2026, evening)
+
+100 timed onsets, held out (`bench v14`): 44 within 2 bins, T50 off by 1, 3, 9 and 13 bins. The annotator's own blind
+repeats agreed 4 times of 7.
+
+- **Looking at the worst 25** (crops around both times): most are drawn out, not wrong - a dark knob at the rim that
+  becomes a bubble and then a tube over 10 to 30 bins. No rule on the length curve puts the moment where the annotator
+  does: "the first bin the tube is x px long", x and the share of the way chosen on the other three movies, 35 hits
+  against 44 (`onset_rule.py`).
+- **Which onsets to check for T50** (`t50_checks.py`): those nearest T50 bring it right sooner when only timed onsets
+  count (3.0 bins off after 5 checks against 5.8 in the app's order), but with every grain counted the difference is
+  small (2.0 against 2.5 after 10) and the lengths get a little worse: the app's order stays.
+- **A few are plain misses**: a tube in full view, nothing read. The crossing tracer sees them (the wild type's g059: 16
+  px at bin 44 growing to 256 at 272, the annotator's 79 and 257 hit to 1 px, where the analysis read nothing until bin
+  276). So the story through the candidates (`sparsetrack/crossing.py`) now starts at the movie's beginning: where it
+  was seen without a break of more than 10 bins up to the onset, the onset goes back to when it was first seen. Of the
+  labelled grains 5 move: g059 276 -> 35 (annotator 36), g024 46 -> 31 (24), g039 60 -> 29 (before the start), g069
+  66 -> 65 (64), and one the annotator calls unreadable; none goes wrong. Grains read as never germinated are looked at
+  the same way: movie 2's g022 comes out at 173 (annotator 168), the one true non-germinator stays one.

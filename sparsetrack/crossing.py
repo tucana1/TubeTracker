@@ -6,15 +6,18 @@ map it starts wherever the map leads away from the grain's rim and walks on, at 
 most tube ahead that needs the least turn. It runs on into tubes that lie in line and stops at holes in the map - other
 mistakes than the follower's: of the wild type's 53 traces of 40 px or more the follower has 32, one of the two 41.
 
+It also sees tubes that were out and not read: what it saw leaving the grain without a break up to the onset moves the
+onset back (``merge``; 0.14.0: 204 of 291, the wild type's g059 from bin 276 to 35, annotator 36).
+
 Which to believe is a matter of time (``choose``): a tube grows by a few px a time step. A tracer that runs on gains a
 hundred px at once; a follower that is stuck says the same length while no tip is seen at its end, or its body no
-longer lies on a tube. So every few time steps all answers are laid side by side - the follower's, the reader's, the
+longer lies on a tube. So at every time step all answers are laid side by side - the follower's, the reader's, the
 tracer's from every start - and the one story through them is kept that has most of its ends at seen tips and its body
 on the map, and grows no faster than tubes do. It overrules the follower only where that is in trouble (``in_trouble``: no tip
 seen at its end, or its body off the map) and the two are more than ``apart`` px apart: which tube is meant, not how
 long exactly.
 
-Leave one movie out (16 Dec 2026, four movies): 203 of 291 traced lengths within tolerance against 198 for the follower
+Leave one movie out (16 Dec 2026, four movies; looks every 3 time steps, from the onset on): 203 of 291 traced lengths within tolerance against 198 for the follower
 alone (movie 1 39 against 37 of 50, the wild type 51 against 48 of 83, the other two the same), tubes of 200 px or more
 11 of 19 against 7, the mean error of all 9.3 px against 11.0. Without ``in_trouble`` 204, but a healthy reading of 40 px
 (annotator 35) became 161. The story's settings varied one at a time, widely: 201 to 205
