@@ -162,6 +162,16 @@ def write_csv(path: Path, head: list, rows: list) -> None:
         w.writerows(rows)
 
 
+def _range_lines(data: RunData, summ: dict) -> list[str]:
+    words, u = data.range_words(summ), data.units
+    if not words:
+        return []
+    unit = {"t50": u.time_unit, "rate": u.rate_unit, "final": u.length_unit}
+    name = {"t50": "T50", "rate": "median growth", "final": "median final length"}
+    return ["Likely range, given how wrong the model can be on the grains not checked: "
+            + ", ".join(f"{name[q]} {w} {unit[q]}" for q, w in words.items())]
+
+
 def export_movie(data: RunData, log=lambda *a: None) -> dict:
     """Write ``results/`` (and refresh ``review/``); returns {"folder", "files": [paths]}."""
     out = data.folder.results
@@ -188,7 +198,7 @@ def export_movie(data: RunData, log=lambda *a: None) -> dict:
              f"Pixel size: {u.um_per_px} um" if u.scaled else "Pixel size: not given (lengths in px)",
              f"Analysis: {data.pred.get('method', '')}", "", summ["line"],
              f"{summ['reviewed']} of {summ['grains']} grains checked or corrected by a person; the rest are the "
-             f"model's readings.", "", "Files: grains.csv (per grain), growth.csv (length at every time), "
+             f"model's readings.", *_range_lines(data, summ), "", "Files: grains.csv (per grain), growth.csv (length at every time), "
              "germination.png, growth_curves.png; the model's own tables are in ../analysis/."]
     (out / "summary.txt").write_text("\n".join(lines) + "\n")
     files.append(out / "summary.txt")
@@ -239,6 +249,8 @@ def compare_row(folder: RunFolder) -> dict:
         "t50": None if pop["t50_frame"] is None else u.time(pop["t50_frame"]),
         "median_rate": None if sm["median_rate"] is None else u.rate(sm["median_rate"]),
         "median_final": None if sm["median_final"] is None else u.length(sm["median_final"]),
+        "ranges": {q: tuple(f(v) for v in sm["ranges"][q]) for q, f in (("t50", u.time), ("rate", u.rate), ("final", u.length))
+                   if q in sm["ranges"]},
         "lost": sm["lost"], "checked": sm["reviewed"], "all": sm["grains"],
         "rates": [u.rate(g["rate"]) for g in counted if g["status"] in EMERGED and g["rate"]],
         "curve": {"t": [u.time(d.frame(b)) for b in range(d.n_bins)], "y": list(pop["certain"])},
@@ -256,11 +268,13 @@ def export_summary(folders: list[RunFolder], out: Path, rows: list[dict] | None 
     out.mkdir(parents=True, exist_ok=True)
     head = ["movie", "sample_id", "genotype", "replicate", "grains_counted", "germinated_share", "t50", "time_unit",
             "median_growth", "growth_unit", "median_final_length", "length_unit", "lost_partway", "grains_checked",
-            "grains_total"]
+            "grains_total", "t50_low", "t50_high", "growth_low", "growth_high", "final_length_low", "final_length_high"]
     write_csv(out / "summary.csv", head, [
         [r["name"], r["sample_id"], r["genotype"], r["replicate"], r["grains"], _num(r["germinated"], 3), _num(r["t50"], 1),
          r["time_unit"], _num(r["median_rate"], 4), r["rate_unit"], _num(r["median_final"], 2), r["length_unit"],
-         r["lost"], r["checked"], r["all"]] for r in rows])
+         r["lost"], r["checked"], r["all"],
+         *(_num(v, nd) for q, nd in (("t50", 1), ("rate", 4), ("final", 2)) for v in (r.get("ranges") or {}).get(q, (None, None)))]
+        for r in rows])
     comparison_figure(rows, out / "summary.png")
     return {"folder": str(out), "files": [str(out / "summary.csv"), str(out / "summary.png")]}
 

@@ -551,11 +551,56 @@ class RunData:
         if rate is not None:
             detail += (" Growth: the median over the tubes of the length each gained between reaching 10% and 90% of "
                        "its final length, over that time.")
-        return {"n": len(iso), "germinated": len(germ), "share": share, "by_curve": by_curve,
+        out = {"n": len(iso), "germinated": len(germ), "share": share, "by_curve": by_curve,
                 "t50_frame": population.get("t50_frame"),
                 "median_rate": rate, "median_final": float(np.median(finals)) if finals else None, "tubes": len(rates),
                 "lost": lost, "reviewed": sum(1 for g in grains if g["review"]["state"] != "model"),
                 "grains": len(grains), "line": "  ·  ".join(parts), "detail": detail}
+        out["ranges"] = self.ranges(grains, out)
+        return out
+
+    def ranges(self, grains: list[dict], summary: dict) -> dict[str, tuple[float, float]]:
+        """Where the movie's numbers likely lie, given how wrong the model can be on the grains nobody has checked
+        (``sparsetrack.error_bars``): {"t50": frames, "rate": px a frame, "final": px}, each (low, high). Empty while
+        fewer than ten counted grains are checked, or when all are."""
+        from sparsetrack import error_bars as eb
+        counted = [g for g in grains if g["isolated"] and not g["excluded"] and g["status"] in (*EMERGED, "no_emergence_by_end")
+                   and not (g["status"] not in EMERGED and g["lost"] is not None)]
+        checked = [g["review"]["state"] in ("checked", "corrected") for g in counted]
+        if sum(checked) < eb.MIN_CHECKED or all(checked):
+            return {}
+        fpb, nan = float(self.fpb), math.nan
+
+        def values(g, status, final, rate, onset):
+            up = status in EMERGED
+            return (final if up and final else nan, rate * fpb if up and rate else nan,
+                    eb.NEVER if not up else -1.0 if status == "emerged_at_start" or not onset else float(onset))
+        shown = np.array([values(g, g["status"], g["final"], g["rate"], g["onset"]) for g in counted], float).T
+        model = []
+        for g in counted:
+            s = self._static[g["id"]]
+            last = (s["lost"] if s["lost"] is not None else self.n_bins) - 1
+            model.append(values(g, s["status"], float(s["L"][max(last, 0)]), s["rate"], s["fv"]))
+        model = np.array(model, float).T
+        conf = [1.0 if g["conf"] is None else g["conf"] for g in counted]
+        own = eb.errors(shown[0], model[0], shown[1], model[1], shown[2], model[2])
+        own = {"conf": conf, **{q: np.where(checked, v, nan) for q, v in own.items()}}
+        off = eb.ranges(dict(zip(eb.NUMBERS, shown)), conf, checked, own)
+        out = {}
+        for q, key, scale in (("t50", "t50_frame", fpb), ("rate", "median_rate", 1 / fpb), ("final", "median_final", 1.0)):
+            if q in off and summary.get(key) is not None:
+                out[q] = tuple(max(summary[key] + d * scale, 0.0) for d in off[q])
+        return out
+
+    def range_words(self, summary: dict) -> dict[str, str]:
+        """``summary["ranges"]`` in the movie's units: {"t50": "115-150", ...}."""
+        u, r = self.units, summary.get("ranges") or {}
+        out = {}
+        for q, unit, fmt in (("t50", u.time, "{:.0f}"), ("rate", u.rate, "{:.3g}"), ("final", u.length, "{:.1f}")):
+            if q in r:
+                lo, hi = (fmt.format(unit(v)) for v in r[q])
+                out[q] = lo if lo == hi else f"{lo}-{hi}"
+        return out
 
     def warnings(self) -> list[dict]:
         """Movie-level problems as short phrases (with the sentence as detail)."""

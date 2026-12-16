@@ -161,6 +161,9 @@ count until they were lost.</li>
 <li><b>Confidence</b>: how likely the model's length is right at its least sure time, judged from the reading's own
 history (long tubes and tubes still growing are more often right; a reading that stood still for long is
 suspect). It orders the checks; it does not make checking safe to skip.</li>
+<li><b>Numbers in brackets</b>, once 10 grains are checked: where the movie's T50, growth or final length likely lies,
+given how wrong the model has been on labelled movies it had never seen, and here on the grains you checked. They
+close in as you check more. They are about the model's errors only, not about how much grains differ.</li>
 </ul>
 <p>Times are in minutes once the real time the recording took is given (else in frames); lengths in µm once the
 pixel size is given (else in pixels).</p>

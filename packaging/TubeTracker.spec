@@ -14,12 +14,13 @@ from tubetracker.app import VERSION
 MAC = sys.platform == "darwin"
 USED = ("tubes_bn_real_4", "tips_v4_all", "exit_v1_all", "follow_v1_all")  # the networks the default analysis reads with
 datas = [(str(ROOT / "sparsetrack" / "models" / f"{m}.pt"), "sparsetrack/models") for m in USED]
+datas += [(str(ROOT / "sparsetrack" / "models" / "errors_v12.json"), "sparsetrack/models")]
 datas += [(str(ROOT / "tubetracker" / "app" / "icon.svg"), "tubetracker/app"),
           (str(HERE / "example" / "Example_movie.mp4"), "example"),
           (str(ROOT / "LICENSE"), "."), (str(HERE / "THIRD_PARTY.txt"), ".")]
 datas += collect_data_files("imageio_ffmpeg", include_py_files=False)
 datas += copy_metadata("imageio_ffmpeg")
-hidden = ["sparsetrack.analyze", "sparsetrack.bench.server", "sparsetrack.census_check", "sparsetrack.cli",
+hidden = ["sparsetrack.analyze", "sparsetrack.bench.server", "sparsetrack.census_check", "sparsetrack.cli", "sparsetrack.error_bars",
           "sparsetrack.exitpoint", "sparsetrack.follow", "sparsetrack.learned", "sparsetrack.review",
           "sparsetrack.tiptraj", "tubetracker.app.worker", "tubetracker.app.exports", "wx.svg._nanosvg", "wx._xml"]
 # the old manual pipeline, the training code and what only they (or a notebook) use stay out

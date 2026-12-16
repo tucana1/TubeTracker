@@ -277,6 +277,9 @@ class Overview(wx.Panel):
             "lost": "Counted grains that burst, drifted out of view or were swept off partway",
             "checked": "Grains a person has checked or corrected"}
 
+    RANGE = (". In brackets: where it likely lies, given how wrong the model can be on the grains not checked (shown once "
+             "10 are)")
+
     def __init__(self, parent, ctl):
         super().__init__(parent)
         bg(self, theme.window_bg())
@@ -292,8 +295,9 @@ class Overview(wx.Panel):
             lab.SetForegroundColour(theme.muted_fg())
             val = wx.StaticText(self, label="")
             if key in self.TIPS:
-                lab.SetToolTip(self.TIPS[key])
-                val.SetToolTip(self.TIPS[key])
+                tip = self.TIPS[key] + (self.RANGE if key in ("t50", "growth", "final") else "")
+                lab.SetToolTip(tip)
+                val.SetToolTip(tip)
             grid.Add(lab, 0)
             grid.Add(val, 0)
             self.vals[key] = val
@@ -324,7 +328,9 @@ class Overview(wx.Panel):
         d, sm = ctl.data, ctl.summary
         if d is None or sm is None:
             return
-        key = (width, sm["line"], sm["reviewed"], d.units.rate_unit, tuple(c["done"] for c in ctl.checks))
+        rng = d.range_words(sm)
+        inside = lambda q: f"  ({rng[q]})" if q in rng else ""  # noqa: E731
+        key = (width, sm["line"], sm["reviewed"], tuple(rng.values()), d.units.rate_unit, tuple(c["done"] for c in ctl.checks))
         if key == getattr(self, "_shown", None):  # as the time moves, nothing here changes
             return
         self._shown = key
@@ -337,9 +343,9 @@ class Overview(wx.Panel):
         v["germinated"].SetLabel(f"{sm['germinated']} of {n}  ·  {100 * sm['share']:.0f}% by the curve" if sm["by_curve"]
                                  else f"{sm['germinated']} of {n}  ({100 * sm['share']:.0f}%)")
         v["germinated"].SetToolTip(sm.get("detail") or "")
-        v["t50"].SetLabel(d.when(sm["t50_frame"]) if sm["t50_frame"] is not None else "not reached")
-        v["growth"].SetLabel(f"{u.rate(sm['median_rate']):.3g} {u.rate_unit}" if sm["median_rate"] else "-")
-        v["final"].SetLabel(d.length_words(sm["median_final"]) if sm["median_final"] else "-")
+        v["t50"].SetLabel(d.when(sm["t50_frame"]) + inside("t50") if sm["t50_frame"] is not None else "not reached")
+        v["growth"].SetLabel(f"{u.rate(sm['median_rate']):.3g} {u.rate_unit}" + inside("rate") if sm["median_rate"] else "-")
+        v["final"].SetLabel(d.length_words(sm["median_final"]) + inside("final") if sm["median_final"] else "-")
         v["lost"].SetLabel(str(sm["lost"]))
         v["checked"].SetLabel(f"{sm['reviewed']} of {total}")
         left = sum(1 for c in ctl.checks if not c["done"])

@@ -232,8 +232,17 @@ def train(args) -> None:
     net = net.to(dev)
     opt = torch.optim.AdamW(net.parameters(), lr=args.lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=args.iters, pct_start=0.05)
-    t0, run_ = time.time(), np.zeros(3)
-    for it in range(1, args.iters + 1):
+    t0, run_, first = time.time(), np.zeros(3), 1
+    part = OUT / f"{args.name}.part.pt"                   # carried on from here after a stop (other random items)
+    if part.exists():
+        ck = torch.load(str(part), map_location="cpu", weights_only=False)
+        net.load_state_dict(ck["state"])
+        opt.load_state_dict(ck["opt"])
+        sched.load_state_dict(ck["sched"])
+        first = ck["it"] + 1
+        data = Data(args.train, np.random.default_rng([args.seed, first]), v2=args.v2)
+        print(f"carried on from step {first - 1}", flush=True)
+    for it in range(first, args.iters + 1):
         x, hm, pos, body = (torch.from_numpy(v).to(dev) for v in data.batch(args.batch))
         out = net(x)
         lt, lb = out[:, :1], out[:, 1:2]
@@ -251,14 +260,22 @@ def train(args) -> None:
         if it % 250 == 0:
             print(f"it {it}: loss {run_[0] / 250:.3f} tip {run_[1] / 250:.3f} body {run_[2] / 250:.3f} ({time.time() - t0:.0f} s)", flush=True)
             run_[:] = 0
+        if it % 1000 == 0 and it < args.iters:
+            torch.save({"state": net.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(), "it": it},
+                       part.with_suffix(".tmp"))
+            part.with_suffix(".tmp").replace(part)
     OUT.mkdir(parents=True, exist_ok=True)
     torch.save({"state": {k: v.cpu() for k, v in net.state_dict().items()}, "widths": widths, "train": args.train,
                 "args": vars(args)}, OUT / f"{args.name}.pt")
+    part.unlink(missing_ok=True)
     print(f"saved {OUT / (args.name + '.pt')} ({time.time() - t0:.0f} s)", flush=True)
 
 
 def load(name: str):
+    """A network by name, or several (``a+b``: their answers are averaged)."""
     import torch
+    if "+" in name:
+        return [load(n) for n in name.split("+")]
     ck = torch.load(str(OUT / f"{name}.pt"), map_location="cpu", weights_only=False)
     net = unet(len(CHANNELS3) + 2, 2, ck["widths"])
     net.load_state_dict(ck["state"])
@@ -269,9 +286,19 @@ def answer(net, x: np.ndarray, old: np.ndarray) -> tuple[np.ndarray, np.ndarray]
     """(tip map, body map) for image channels ``x`` (5, n, n; n a multiple of 8) and the earlier body ``old``."""
     import torch
     inp = np.concatenate([np.clip(x, -CLIP, CLIP), prior_channels(old, x.shape[-1])]).astype(np.float32)
+    views = VIEWS[:TTA]
+    stack = np.stack([np.rot90(inp[:, :, ::-1] if f else inp, k, axes=(1, 2)) for f, k in views])
+    nets = net if isinstance(net, list) else [net]
     with torch.no_grad():
-        y = torch.sigmoid(net(torch.from_numpy(inp)[None].to(next(net.parameters()).device)))[0].cpu().numpy()
+        z = torch.from_numpy(stack.copy()).to(next(nets[0].parameters()).device)
+        ys = np.mean([torch.sigmoid(n(z)).cpu().numpy() for n in nets], axis=0)
+    back = [np.rot90(y, -k, axes=(1, 2)) for y, (_, k) in zip(ys, views)]
+    y = np.mean([b[:, :, ::-1] if f else b for b, (f, _) in zip(back, views)], axis=0)
     return y[0], y[1]
+
+
+TTA = 1              # --tta: the answer is the mean over this many mirrored and turned views (1: as it is)
+VIEWS = [(0, 0), (1, 2), (0, 2), (1, 0), (0, 1), (1, 1), (0, 3), (1, 3)]   # (mirrored, quarter turns)
 
 
 # ---------------------------------------------------------------- one step, on stored extractions
@@ -488,7 +515,7 @@ def auto(movie: str, name: str, stride: int, thr: float, widen: float, start_px:
                 f"the follower from the reader's young tube {int((np.abs(A[sel, 2]) <= tol[sel]).sum())}, the longer of the two "
                 f"{int((np.abs(A[sel, 3]) <= tol[sel]).sum())}, either {int(((np.abs(A[sel, 1]) <= tol[sel]) | (np.abs(A[sel, 2]) <= tol[sel])).sum())}"
                 f" | median error: reader {np.median(A[sel, 1]):+.0f}, follower {np.median(A[sel, 2]):+.0f} px", flush=True)
-    tag = f"auto_{movie}_{name}_s{stride}" + ("_relay" if relay else "") + ("" if SNAP == "window" else f"_{SNAP}")
+    tag = f"auto_{movie}_{name}_s{stride}" + ("_relay" if relay else "") + ("" if SNAP == "window" else f"_{SNAP}") + (f"_tta{TTA}" if TTA > 1 else "")
     (OUT / f"{tag}.json").write_text(json.dumps(series))
     import pickle
     (OUT / f"{tag}.bodies.pkl").write_bytes(pickle.dumps(bodies))   # a guide for the reader
@@ -512,8 +539,9 @@ if __name__ == "__main__":
     ap.add_argument("--widen", type=float, default=0.0, help="run: px of reach added per bin without growth (to 90 px)")
     ap.add_argument("--snap", default="window", choices=("window", "across"), help="run, auto: the anchor's rule")
     ap.add_argument("--relay", action="store_true", help="auto: carry on from the reader's tube wherever it has got further")
+    ap.add_argument("--tta", type=int, default=1, choices=(1, 2, 4, 8), help="run, auto: mirrored and turned views averaged")
     a = ap.parse_args()
-    globals()["SNAP"] = a.snap
+    globals()["SNAP"], globals()["TTA"] = a.snap, a.tta
     if a.cmd == "build":
         for m in a.movies:
             build(m)
