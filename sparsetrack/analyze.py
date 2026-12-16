@@ -281,6 +281,10 @@ class Params:
     # same; 0.12.0, its answer averaged over four views: 198, and 179 against 169 with the tip right as well). "off" = the reading alone (0.10.0)
     follow: str = "relay"
     follow_model: str | None = None       # the follower network (default follow.MODEL)
+    # the follower's reading settled against tubes traced afresh in single frames, straight through crossings
+    # where the follower is in trouble
+    # (sparsetrack/crossing.py; held out 203 of 291 lengths against 198). "off": the follower's as it is (0.12.0)
+    crossings: str = "settle"
     # grains read at once in worker processes (each grain is read on its own: the same results); 0: up to 3 (half
     # the cores). Worker processes import the calling script: a module, or a script whose work is under
     # `if __name__ == "__main__"` (the app and `sparsetrack analyze` use 0)
@@ -1724,7 +1728,9 @@ class _GrainReader:
         if p.follow == "relay" and str(res.get("status", "")).startswith("emerged"):
             from . import follow
             if Path(p.follow_model or follow.MODEL).exists():
-                res = follow.relay_reading(res, renderer, meta, p, follow.load(p.follow_model or follow.MODEL))
+                maps = None if p.crossings == "off" or prob is None or det is None else \
+                    {"prob": prob, "det": det, "det_scale": det_scale, "others": others}
+                res = follow.relay_reading(res, renderer, meta, p, follow.load(p.follow_model or follow.MODEL), maps=maps)
         if prob is not None:
             from . import learned
             learned.drawn_check(res, prob, meta, p)

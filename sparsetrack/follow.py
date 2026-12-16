@@ -234,7 +234,7 @@ START_PX = 25.0      # the follower starts on the reader's own tube at the first
 ROUTES_EVERY = 5     # its body is kept as the drawn route every this many steps (and at the last)
 
 
-def relay_reading(res: dict, renderer, meta: dict, p=None, net=None, cancel=None) -> dict:
+def relay_reading(res: dict, renderer, meta: dict, p=None, net=None, cancel=None, maps: dict | None = None) -> dict:
     """A germinated grain's reading carried on by the follower (``Params.follow = "relay"``, the default), in a copy.
 
     Young tubes are what the reader reads best, so the follower starts on the reader's own tube at the first bin it is
@@ -247,7 +247,10 @@ def relay_reading(res: dict, renderer, meta: dict, p=None, net=None, cancel=None
     183 for the reader alone (95% interval of the difference +2 to +23 over grains; sparse movie 78 against 75 of
     104, movie 2 33 and 33 of 54, movie 1 36 against 34 of 50, wild type 48 against 41 of 83), length and tip 174
     against 169, onsets the same; tubes of 200 px or more 7 of 19 against 2; the median error of tubes of 60 px or
-    more on the two densest movies -2 px against -10 and -13."""
+    more on the two densest movies -2 px against -10 and -13.
+
+    ``maps`` ({"prob": the tube maps' renderer, "det": the tip maps, "det_scale", "others": the other grains}): the
+    result is then settled against tubes traced afresh through crossings (``sparsetrack.crossing``)."""
     from .report import turned_path
     from .routes import cut, keep_once
     from .tiptraj import _isotonic, drift_per_bin
@@ -257,18 +260,11 @@ def relay_reading(res: dict, renderer, meta: dict, p=None, net=None, cancel=None
     frames = res["length"]["frames"]
     fpb, nb = int(meta["frames_per_bin"]), int(meta["n_bins"])
     rs = int(frames[0]) // fpb
-    F = Follower(renderer, meta, net)
-    big = np.flatnonzero(px >= START_PX)
-    if not len(big):
-        return res
-    t0 = max(int(big[0]), F.first - rs)
-    end = F.last
-    if res.get("observed_until_frame") is not None:           # the grain was lost: nothing is read after that
-        end = min(end, int(res["observed_until_frame"]) // fpb)
-    if rs + t0 >= end:
-        return res
     drift = drift_per_bin(res, rs, nb + 1)
     pred = {"params": {"rot_pivot": getattr(p, "rot_pivot", None)}}
+    end = nb - 2
+    if res.get("observed_until_frame") is not None:           # the grain was lost: nothing is read after that
+        end = min(end, int(res["observed_until_frame"]) // fpb)
 
     def own(t: int):
         q = turned_path(res, t, pred)
@@ -280,30 +276,45 @@ def relay_reading(res: dict, renderer, meta: dict, p=None, net=None, cancel=None
             return None
         q = own(t)
         return None if q is None or len(q) < 2 else (q + drift[b], float(px[t]))
-
-    start = own(t0)
-    if start is None or len(start) < 2:
-        return res
-    r = F.run(rs + t0, start + drift[rs + t0], float(px[t0]), end, drift, relay=relay, cancel=cancel,
-              routes_every=ROUTES_EVERY)
-    if not len(r["bins"]) or (cancel is not None and cancel()):
+    rtips = np.asarray((res.get("tip") or {}).get("xy") or np.full((len(px), 2), np.nan), float)
+    L, tips, flags = px.copy(), [list(t) for t in (res.get("tip") or {}).get("xy") or []], []
+    per_bin, bodies = [None] * len(px), {}
+    big = np.flatnonzero(px >= START_PX)
+    F = Follower(renderer, meta, net) if len(big) else None
+    t0 = max(int(big[0]), F.first - rs) if len(big) else len(px)
+    start = own(t0) if rs + t0 < end else None
+    if start is not None and len(start) >= 2:
+        r = F.run(rs + t0, start + drift[rs + t0], float(px[t0]), end, drift, relay=relay, cancel=cancel, routes_every=1)
+        if cancel is not None and cancel():
+            return res
+        if len(r["bins"]):
+            at = r["bins"] - rs                                # the steps' places in the series
+            bodies = {int(b) - rs: r["routes"][b] for b in r["routes"]}
+            kept = [int(b) for n, b in enumerate(r["bins"], 1) if n % ROUTES_EVERY == 0 or n == len(r["bins"])]
+            for t in range(t0 + 1, len(px)):
+                k = min(int(np.searchsorted(at, t)), len(at) - 1)     # the first step at or after this bin (the last: held)
+                L[t] = r["px"][k]
+                if t < len(tips):
+                    tips[t] = [round(float(v), 2) for v in r["tips"][k]]
+                per_bin[t] = r["routes"][kept[min(int(np.searchsorted(kept, rs + t)), len(kept) - 1)]]
+            if len(L) > t0 + 1:   # a tube does not shrink: the nearest curve that never does (as the tip reader's lengths)
+                L[t0 + 1:] = np.maximum(_isotonic(L[t0 + 1:]), L[t0])
+            flags.append(f"follower:relay_from:{frames[t0]}")
+    if maps is not None and len(rtips) == len(px) and L.any():
+        from . import crossing
+        s = crossing.settle(L, max(int(np.flatnonzero(L > 0)[0]), 8), {"px": px, "tips": rtips, "line": own}, bodies, maps["prob"],
+                            maps["det"], maps["det_scale"], {"x": res["x"], "y": res["y"], "r": res.get("r")}, drift, rs, end + 1, maps["others"])
+        if s is not None:
+            L = s["px"]
+            at = sorted(s["tips"])
+            for t in np.flatnonzero(s["apart"]) if at else ():
+                k = at[min(int(np.searchsorted(at, t)), len(at) - 1)]
+                tips[t] = [round(float(v), 2) for v in s["tips"][k]]
+                per_bin[t] = s["routes"][k]
+            flags.append(f"settled_at_crossing:{frames[s['from']]}")
+    if not flags:
         return res
     out = dict(res)
-    at = r["bins"] - rs                                        # the steps' places in the series
-    L = px.copy()
-    tips = [list(t) for t in (res.get("tip") or {}).get("xy") or []]
-    kept = sorted(r["routes"])
-    per_bin = [None] * len(px)
-    for t in range(t0 + 1, len(px)):
-        k = min(int(np.searchsorted(at, t)), len(at) - 1)     # the first step at or after this bin (the last: held)
-        L[t] = r["px"][k]
-        if t < len(tips):
-            tips[t] = [round(float(v), 2) for v in r["tips"][k]]
-        if kept:
-            b = kept[min(int(np.searchsorted(kept, rs + t)), len(kept) - 1)]
-            per_bin[t] = r["routes"][b]
-    if len(L) > t0 + 1:   # a tube does not shrink: the nearest curve that never does (as the tip reader's lengths)
-        L[t0 + 1:] = np.maximum(_isotonic(L[t0 + 1:]), L[t0])
     out["length"] = {"frames": frames, "px": [round(float(v), 2) for v in L]}
     out["final_length_px"] = round(float(L[-1]), 2)
     if tips:
@@ -311,7 +322,7 @@ def relay_reading(res: dict, renderer, meta: dict, p=None, net=None, cancel=None
     by_bin = keep_once(per_bin, res.get("path_by_bin"))
     if by_bin:
         out["path_by_bin"] = by_bin
-    out["flags"] = list(res.get("flags", [])) + [f"follower:relay_from:{frames[t0]}"]
+    out["flags"] = list(res.get("flags", [])) + flags
     return out
 
 
