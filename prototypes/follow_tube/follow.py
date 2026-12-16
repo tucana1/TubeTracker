@@ -304,6 +304,8 @@ def val(movie: str, name: str) -> None:
 
 
 # ---------------------------------------------------------------- trace to trace, free
+OLD = 0.0         # --old: the old body is kept and carried on while the map still shows it (sparsetrack.follow.prefer_old)
+KEEP = 0.0        # --keep: what the re-fitted route pays for leaving the old body (sparsetrack.follow.route_cost)
 SNAP = "window"   # how the anchor is put on the tube (sparsetrack.follow.anchor); --snap across: the shipped rule
 REFIT = 70.0     # px of the body before its end that are found again at every step (a tube swings; its body must follow)
 
@@ -353,9 +355,12 @@ def step(net, mv: Movie3, b: int, body: np.ndarray, L: float, thr: float, reach:
         ia += 1
     from sparsetrack.follow import anchor                    # the shipped rule (--snap window: as until 10 Dec 2026)
     ay, ax = anchor(bd, old, ia, SNAP)                       # moved onto the tube, if the map shows it near
-    mcp = MCP_Geometric(1.0 / (bd.astype(np.float64) + 0.05))
+    from sparsetrack.follow import route_cost
+    mcp = MCP_Geometric(route_cost(bd, old, (y, x), KEEP))
     mcp.find_costs([(ay, ax)], [(y, x)])
     route = smooth(tiptraj._resample(np.array(mcp.traceback((y, x)), float)[:, ::-1], 2.0)[0])
+    from sparsetrack.follow import prefer_old
+    route = prefer_old(bd, old, ia, route, (y, x), OLD)
     new = np.vstack([body[:ia], route + [x0, y0]])
     L_new = L + measure(new) - measure(body)                 # the change of the line's own length
     if L_new < L - 0.1 * max(L, 20.0):                       # much shorter than it was: not believed
@@ -488,7 +493,7 @@ def auto(movie: str, name: str, stride: int, thr: float, widen: float, start_px:
                 f"the follower from the reader's young tube {int((np.abs(A[sel, 2]) <= tol[sel]).sum())}, the longer of the two "
                 f"{int((np.abs(A[sel, 3]) <= tol[sel]).sum())}, either {int(((np.abs(A[sel, 1]) <= tol[sel]) | (np.abs(A[sel, 2]) <= tol[sel])).sum())}"
                 f" | median error: reader {np.median(A[sel, 1]):+.0f}, follower {np.median(A[sel, 2]):+.0f} px", flush=True)
-    tag = f"auto_{movie}_{name}_s{stride}" + ("_relay" if relay else "") + ("" if SNAP == "window" else f"_{SNAP}")
+    tag = f"auto_{movie}_{name}_s{stride}" + ("_relay" if relay else "") + ("" if SNAP == "window" else f"_{SNAP}") + (f"_keep{KEEP:g}" if KEEP else "") + (f"_old{OLD:g}" if OLD else "")
     (OUT / f"{tag}.json").write_text(json.dumps(series))
     import pickle
     (OUT / f"{tag}.bodies.pkl").write_bytes(pickle.dumps(bodies))   # a guide for the reader
@@ -511,9 +516,13 @@ if __name__ == "__main__":
     ap.add_argument("--v2", action="store_true", help="training: more long gaps, tubes that swing more, defocus")
     ap.add_argument("--widen", type=float, default=0.0, help="run: px of reach added per bin without growth (to 90 px)")
     ap.add_argument("--snap", default="window", choices=("window", "across"), help="run, auto: the anchor's rule")
+    ap.add_argument("--old", type=float, default=0.0, help="run, auto: keep the old body while the map shows it at this share of the new route's")
+    ap.add_argument("--keep", type=float, default=0.0, help="run, auto: the cost of a route that leaves the old body")
     ap.add_argument("--relay", action="store_true", help="auto: carry on from the reader's tube wherever it has got further")
     a = ap.parse_args()
     globals()["SNAP"] = a.snap
+    globals()["KEEP"] = a.keep
+    globals()["OLD"] = a.old
     if a.cmd == "build":
         for m in a.movies:
             build(m)

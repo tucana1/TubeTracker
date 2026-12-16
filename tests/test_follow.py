@@ -201,3 +201,35 @@ def test_followed_stretches_enter_the_reviewed_curve_between_a_corrected_trace_a
         doc = doc_with(traces, [seg])
         assert review.carried_segments(doc, "g001") == []
         assert review.reviewed_series(doc, "g001", res)["px"][40] <= 32.0
+
+
+def test_route_cost_charges_for_leaving_the_old_body_only_when_asked():
+    from sparsetrack import follow
+    bd = np.full((60, 60), 0.5, np.float32)
+    old = np.array([[10.0, 30.0], [30.0, 30.0]])
+    base = follow.route_cost(bd, old, (30, 36), 0.0)
+    assert np.allclose(base, 1.0 / 0.55)
+    c = follow.route_cost(bd, old, (30, 36), 8.0)
+    assert np.isclose(c[30, 20], base[30, 20])              # on the old body
+    assert np.isclose(c[34, 20], base[34, 20])              # within the free sway
+    assert np.isclose(c[50, 15], 9.0 * base[50, 15])        # far from it
+    assert np.isclose(c[38, 34], base[38, 34])              # round the old end, where the tube has grown
+
+
+def test_prefer_old_keeps_a_bend_the_map_still_shows():
+    """A tube down one arm and back along another beside it: the straight line between exit and end is on the map
+    too. The old body is kept and carried on while the map shows it, and given up once the map has left it."""
+    from sparsetrack import follow
+    bd = np.zeros((80, 80), np.float32)
+    bd[10:41, 18:23] = 1.0          # the first arm, down
+    bd[36:41, 18:61] = 1.0          # the second arm, to the right
+    bd[10:41, 18:61] = np.maximum(bd[10:41, 18:61], 0.6)    # the corner between them is on the map as well
+    old = np.array([[20.0, y] for y in range(10, 39, 2)])  # the body so far: down the first arm
+    tip = (38, 40)
+    cut = np.array([[20.0, 10.0], [40.0, 38.0]])            # the route found again: straight across
+    kept = follow.prefer_old(bd, old, 0, cut, tip, 0.8)
+    assert follow.measure(kept) > follow.measure(cut) + 5 and np.allclose(kept[:len(old)], old)
+    assert follow.prefer_old(bd, old, 0, cut, tip, 0.0) is cut                    # off: as before
+    gone = bd.copy()
+    gone[10:34, 18:23] = 0.0                                                      # the map has left the old line
+    assert follow.prefer_old(gone, old, 0, cut, tip, 0.8) is cut

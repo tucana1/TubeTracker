@@ -132,6 +132,67 @@ def measure(body: np.ndarray) -> float:
     return float(arc(smooth(_resample(body, 2.0)[0], 7))[-1])
 
 
+KEEP = 0.0           # what a re-fitted route pays extra for leaving the body the tube had (0: nothing; see route_cost)
+KEEP_FREE = 6.0      # px a tube may sway between two steps at no cost
+
+
+def route_cost(bd: np.ndarray, old: np.ndarray, tip_yx, keep: float | None = None) -> np.ndarray:
+    """What the re-fitted route pays per pixel: little on the network's body map. With ``keep`` > 0, up to
+    (1 + keep) times as much where the route would leave the body the tube had a step earlier (``old``, crop
+    coordinates): nothing within KEEP_FREE px of it, rising over the next KEEP_FREE px - and nothing round the old
+    end, as far as the tube has grown (to ``tip_yx``) and KEEP_FREE px more. A tube lays its body down and that
+    body sways but does not jump: without this the route of a tube that turns back on itself (a hairpin under its
+    own grain) cuts across the bend, and the length comes out as the chord."""
+    cost = 1.0 / (np.asarray(bd, np.float64) + 0.05)
+    keep = KEEP if keep is None else float(keep)
+    if keep <= 0 or len(old) < 2:
+        return cost
+    h, w = cost.shape
+    m = np.ones((h, w), np.uint8)
+    cv2.polylines(m, [np.round(old).astype(np.int32)], False, 0, 1)
+    d = cv2.distanceTransform(m, cv2.DIST_L2, 3)
+    jj, ii = np.meshgrid(np.arange(w), np.arange(h))
+    grown = float(np.hypot(tip_yx[1] - old[-1][0], tip_yx[0] - old[-1][1])) + KEEP_FREE
+    free = np.hypot(jj - old[-1][0], ii - old[-1][1]) <= grown
+    return cost * (1.0 + keep * np.where(free, 0.0, np.clip((d - KEEP_FREE) / KEEP_FREE, 0.0, 1.0)))
+
+
+OLD = 0.0            # prefer_old's support share (0: the body is always found again; see prefer_old)
+
+
+def prefer_old(bd: np.ndarray, old: np.ndarray, ia: int, route: np.ndarray, tip_yx, share: float | None = None) -> np.ndarray:
+    """The body from ``old[ia]`` on (crop coordinates): the route found again (``route``), or - where the body map
+    still shows the body the tube had (its mean along ``old[ia:]`` at least ``share`` of the route's) and the route
+    found again is the shorter by 1 px and half the end's advance - the old body carried on to the new end.
+    A tube lays its body down: finding it again is for a body that has swung (the map has then left the old line),
+    not a licence to cut across a bend the tube has made (a hairpin's two arms lie side by side, and the straight
+    line between them runs on the map as well)."""
+    share = OLD if share is None else float(share)
+    tail = np.asarray(old[ia:], float)
+    if share <= 0 or len(tail) < 2:
+        return route
+    from skimage.graph import MCP_Geometric
+    from .tiptraj import _resample
+    h, w = bd.shape
+
+    def support(line: np.ndarray) -> float:
+        q = _resample(np.asarray(line, float), 1.0)[0]
+        return float(bd[np.clip(np.round(q[:, 1]).astype(int), 0, h - 1), np.clip(np.round(q[:, 0]).astype(int), 0, w - 1)].mean())
+
+    end = (int(np.clip(round(tail[-1][1]), 0, h - 1)), int(np.clip(round(tail[-1][0]), 0, w - 1)))
+    tip = (int(tip_yx[0]), int(tip_yx[1]))
+    if end == tip:
+        return route
+    mcp = MCP_Geometric(1.0 / (np.asarray(bd, np.float64) + 0.05))
+    mcp.find_costs([end], [tip])
+    ext = _resample(np.array(mcp.traceback(tip), float)[:, ::-1], 2.0)[0]
+    alt = np.vstack([tail, ext[1:]])
+    adv = float(np.hypot(tip[1] - tail[-1][0], tip[0] - tail[-1][1]))
+    if measure(alt) - measure(route) >= max(1.0, 0.5 * adv) and support(tail) >= share * support(route):
+        return alt
+    return route
+
+
 class Follower:
     """The follower on one movie's cache (``renderer``: sparsetrack.render.Renderer; ``meta``: the cache's)."""
 
@@ -172,9 +233,10 @@ class Follower:
         while ia < len(old) - 1 and not (4 <= old[ia][0] <= S - 5 and 4 <= old[ia][1] <= S - 5):
             ia += 1
         ay, ax = anchor(bd, old, ia)                             # moved onto the tube, if the map shows it near
-        mcp = MCP_Geometric(1.0 / (bd.astype(np.float64) + 0.05))
+        mcp = MCP_Geometric(route_cost(bd, old, (y, x)))
         mcp.find_costs([(ay, ax)], [(y, x)])
         route = smooth(_resample(np.array(mcp.traceback((y, x)), float)[:, ::-1], 2.0)[0])
+        route = prefer_old(bd, old, ia, route, (y, x))
         new = np.vstack([body[:ia], route + [x0, y0]])
         L_new = L + measure(new) - measure(body)                 # the change of the line's own length
         if L_new < L - 0.1 * max(L, 20.0):                       # much shorter than it was: not believed
