@@ -654,8 +654,8 @@ class SidePanel(wx.Panel):
             st = state_at(g, b)
             self.fit_zoom(g, data)
             self.gid.SetLabel(g["id"])
-            self.gid.SetToolTip(f"{g['id']}: at x {g['x']:.0f}, y {g['y']:.0f} px in the first frames, "
-                                f"{2 * g['r']:.0f} px across")
+            self.gid.SetToolTip(f"{g['id']}: at x {data.units.px(g['x']):.0f}, y {data.units.px(g['y']):.0f} px in the first frames, "
+                                f"{data.units.px(2 * g['r']):.0f} px across")
             where = [] if g["isolated"] else ([f"clump of {g['clump']}, not counted"] if g["clump"] > 1 else
                                               ["at the edge, not counted"])
             if g["excluded"]:

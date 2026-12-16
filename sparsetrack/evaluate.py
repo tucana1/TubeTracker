@@ -34,12 +34,14 @@ def load(path: str | Path) -> dict:
 
 
 def match_grains(bench: dict, pred_grains: list[dict], radius: float = 12.0) -> dict[str, dict]:
-    """Map benchmark grain id -> predicted grain (same id first, else nearest within ``radius``)."""
+    """Map benchmark grain id -> predicted grain: the one of the same id if it is at the same place (another census
+    numbers its grains differently), else the nearest within ``radius``."""
     by_id = {g.get("id"): g for g in pred_grains if g.get("id")}
     out: dict[str, dict] = {}
     used: set[int] = set()
     for gid, g in bench["grains"].items():
-        if gid in by_id:
+        p = by_id.get(gid)
+        if p is not None and float(np.hypot(p["x"] - g["x"], p["y"] - g["y"])) <= radius:
             out[gid] = by_id[gid]
             used.add(id(by_id[gid]))
     for gid, g in bench["grains"].items():

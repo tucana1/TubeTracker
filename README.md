@@ -74,6 +74,12 @@ when **the movie's focus changed** (movie 2 was out of focus from about bin 13 t
 meanwhile are seen only once it is sharp again, so onsets at that time mean "visible by" (flag
 `onset_at_focus_change`).
 
+**Other magnifications** (SparseTrack 0.15.0, 16 Dec 2026). The networks know grains of about 12.7 px radius. The grain
+size of a movie is measured first (`sparsetrack/grains.py:find_zoom`); where it is another, the frames are resized to
+that and lengths given back in the movie's own pixels. The sparse movie shown 1.6 times larger and 0.65 times smaller:
+28 of 28 grains, lengths 75 and 73 of 104 (as it is, 72), onsets 10 of 27 (15 of 26). Other microscopes, contrast
+methods and pollens have not been tried.
+
 **Long tubes** (SparseTrack 0.11.0 to 0.14.0, Dec 2026): in crowded fields readings used to stall where tubes cross. A
 second network, the follower (`sparsetrack/follow.py`), is told which tube it is on (the tube's own earlier body) and
 asked only where that tube ends now; it and the reader relay each other past the crossings each stalls at. Each of

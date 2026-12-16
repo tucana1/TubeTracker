@@ -59,18 +59,29 @@ def format_duration(seconds: float | None) -> str:
 
 @dataclass(frozen=True)
 class Units:
-    """Seconds per source frame and micrometres per pixel (either may be None: unknown)."""
+    """Seconds per source frame and micrometres per pixel of the movie (either may be None: unknown), and the ``zoom`` the
+    analysis worked at: lengths come in its pixels, ``zoom`` of them to one of the movie's (``stack.prepare``)."""
 
     s_per_frame: float | None = None
     um_per_px: float | None = None
+    zoom: float = 1.0
 
     @classmethod
-    def from_setup(cls, setup: dict | None, n_frames: int | None = None) -> "Units":
+    def from_setup(cls, setup: dict | None, n_frames: int | None = None, zoom: float | None = None) -> "Units":
         """From a movie's setup: seconds per frame from its duration and frame count (else as entered), pixel size."""
         setup = setup or {}
         spf = seconds_per_frame(setup.get("duration_s"), n_frames or setup.get("n_frames")) or setup.get("s_per_frame")
         um = setup.get("um_per_px")
-        return cls(float(spf) if spf else None, float(um) if um else None)
+        return cls(float(spf) if spf else None, float(um) if um else None, float(zoom or 1.0))
+
+    @property
+    def per_px(self) -> float:
+        """Display units (um, else the movie's px) in one pixel of the analysis."""
+        return (self.um_per_px or 1.0) / self.zoom
+
+    def px(self, v: float | None) -> float | None:
+        """A length or place in the movie's own pixels."""
+        return None if v is None else float(v) / self.zoom
 
     @property
     def timed(self) -> bool:
@@ -88,7 +99,7 @@ class Units:
     def um(self, px: float | None) -> float | None:
         if px is None or not self.um_per_px:
             return None
-        return float(px) * self.um_per_px
+        return float(px) * self.um_per_px / self.zoom
 
     def time(self, frame: float | None) -> float | None:
         """A time in the movie's display unit (minutes, else frames)."""
@@ -100,13 +111,13 @@ class Units:
         """A length in the display unit (um, else px)."""
         if px is None:
             return None
-        return self.um(px) if self.scaled else float(px)
+        return self.um(px) if self.scaled else self.px(px)
 
     def rate(self, px_per_frame: float | None) -> float | None:
         """A growth rate in the display unit: um/min or px/min, else px per 1000 frames."""
         if px_per_frame is None:
             return None
-        r = float(px_per_frame) * (self.um_per_px or 1.0)
+        r = float(px_per_frame) * self.per_px
         return r * 60.0 / self.s_per_frame if self.timed else r * 1000.0
 
     @property
@@ -122,8 +133,8 @@ class Units:
         return f"{self.length_unit}/{'min' if self.timed else '1000 frames'}"
 
     def pair(self) -> tuple[float, float] | None:
-        """(um per px, s per frame) when both are known: what SparseTrack's own tables take."""
-        return (self.um_per_px, self.s_per_frame) if self.timed and self.scaled else None
+        """(um per px of the analysis, s per frame) when both are known: what SparseTrack's own tables take."""
+        return (self.per_px, self.s_per_frame) if self.timed and self.scaled else None
 
     def to_json(self) -> dict:
         return {"s_per_frame": self.s_per_frame, "um_per_px": self.um_per_px, "time_unit": self.time_unit,

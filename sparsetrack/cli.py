@@ -63,8 +63,8 @@ def census_warnings(found: list[dict], r_min: float = 9.0, r_max: float = 18.0) 
     the lab's 1280 x 1024 movies, radius median 12-13 px): none found, or many at the edge of the radius range
     (grains larger or smaller than expected, e.g. another magnification)."""
     if not found:
-        return ["no grains found. SparseTrack looks for grains 9-18 px in radius (as in the lab's movies so far); "
-                "a movie at another magnification needs other settings."]
+        return ["no grains found. SparseTrack looks for round grains with a dark rim, at any magnification that shows "
+                "at least three of them early in the movie."]
     r = [g["r"] for g in found]
     at_edge = sum(x <= r_min + 0.5 or x >= r_max - 0.5 for x in r) / len(r)
     if len(r) >= 5 and at_edge > 0.5:
@@ -135,7 +135,9 @@ def cmd_run(args) -> None:
     movie = Path(args.movie).expanduser()
     out = run_folder(movie, args.out)
     cache = prepared(movie, out, args.frames_per_bin, args.flatfield)
-    units = calibration(args.um_per_px, args.s_per_frame)
+    units, zoom = calibration(args.um_per_px, args.s_per_frame), json.loads((cache / "meta.json").read_text()).get("zoom", 1.0)
+    if units and zoom != 1.0:  # lengths come in the resized pixels
+        units = (units[0] / zoom, units[1])
     analyze(cache, out / "analysis", video=args.video, units=units)
     page = (out / "analysis" / "index.html").resolve()
     print(f"review gallery: {page}")

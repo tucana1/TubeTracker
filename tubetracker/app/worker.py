@@ -90,7 +90,7 @@ def run(root: Path, movie: Path | None, flatfield: bool = True) -> None:
     census = json.loads((cache / "grains.json").read_text())["grains"]
     n = sum(1 for g in census if not g.get("excluded"))
     if n == 0:
-        raise RuntimeError("no grains were found in this movie (SparseTrack looks for grains 9-18 px in radius)")
+        raise RuntimeError("no grains were found in this movie: SparseTrack looks for round grains with a dark rim")
     try:  # the tube and tip maps first, so their progress shows (analyze would build them itself)
         from sparsetrack import learned, tiptraj
         from sparsetrack.analyze import Params
@@ -110,7 +110,7 @@ def run(root: Path, movie: Path | None, flatfield: bool = True) -> None:
     from sparsetrack.analyze import Params, analyze
 
     setup = folder.load_setup()
-    units = Units.from_setup(setup, folder.n_frames()).pair()
+    units = Units.from_setup(setup, folder.n_frames(), json.loads((cache / "meta.json").read_text()).get("zoom")).pair()
     running = folder.root / "analysis.running"
     if running.exists():  # a run that was stopped
         shutil.rmtree(running)

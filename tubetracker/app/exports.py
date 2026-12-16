@@ -57,14 +57,14 @@ def grain_rows(data: RunData, grains: list[dict]) -> tuple[list[str], list[list]
         if g["status"] == "no_emergence_by_end" and g["lost"] is not None and not g["excluded"]:
             status = "not germinated before it was lost"
         lost_frame = data.frame(g["lost"] - 1) if g["lost"] is not None else None
-        row = [s.get("sample_id", ""), s.get("genotype", ""), s.get("replicate", ""), g["id"], g["x"], g["y"],
+        row = [s.get("sample_id", ""), s.get("genotype", ""), s.get("replicate", ""), g["id"], _num(u.px(g["x"])), _num(u.px(g["y"])),
                "yes" if g["isolated"] else "no", status, g["onset_after"] if g["onset_after"] is not None else "",
                g["onset_by"] if g["onset_by"] is not None else ""]
         if u.timed:
             row += [_num(u.minutes(g["onset_after"]), 1), _num(u.minutes(g["onset_by"]), 1)]
         grown = g["status"] in EMERGED and not g["excluded"]
-        row += [_num(g["final"]) if grown else ""] + ([_num(u.um(g["final"])) if grown else ""] if u.scaled else [])
-        row += [_num(g["rate"], 6) if grown else ""] + ([_num(u.rate(g["rate"]), 4) if grown else ""] if u.timed else [])
+        row += [_num(u.px(g["final"])) if grown else ""] + ([_num(u.um(g["final"])) if grown else ""] if u.scaled else [])
+        row += [_num(u.px(g["rate"]), 6) if grown else ""] + ([_num(u.rate(g["rate"]), 4) if grown else ""] if u.timed else [])
         row += ["" if lost_frame is None else lost_frame] + ([_num(u.minutes(lost_frame), 1)] if u.timed else [])
         rv = g["review"]
         source = {"model": "model", "partly checked": "partly reviewed", "checked": "reviewed",
@@ -88,7 +88,7 @@ def growth_rows(data: RunData, grains: list[dict]) -> tuple[list[str], list[list
         end = g["lost"] if g["lost"] is not None else data.n_bins
         for b in range(end):
             f = data.frame(b)
-            rows.append([g["id"], b, f] + ([_num(u.minutes(f), 2)] if u.timed else []) + [g["L"][b]]
+            rows.append([g["id"], b, f] + ([_num(u.minutes(f), 2)] if u.timed else []) + [_num(u.px(g["L"][b]))]
                         + ([_num(u.um(g["L"][b]))] if u.scaled else []) + ["yes" if b in checked else ""])
     return head, rows
 
@@ -196,6 +196,8 @@ def export_movie(data: RunData, log=lambda *a: None) -> dict:
              f"Duration: {format_duration(s.get('duration_s'))} ({u.s_per_frame:.3g} s per frame)" if u.timed
              else "Duration: not given (times in frames)",
              f"Pixel size: {u.um_per_px} um" if u.scaled else "Pixel size: not given (lengths in px)",
+             *([f"Grains of another size than SparseTrack knows: analysed resized {u.zoom:.2f} times; lengths here are the movie's"]
+               if u.zoom != 1.0 else []),
              f"Analysis: {data.pred.get('method', '')}", "", summ["line"],
              f"{summ['reviewed']} of {summ['grains']} grains checked or corrected by a person; the rest are the "
              f"model's readings.", *_range_lines(data, summ), "", "Files: grains.csv (per grain), growth.csv (length at every time), "
@@ -205,7 +207,7 @@ def export_movie(data: RunData, log=lambda *a: None) -> dict:
     if data.folder.review_labels.exists():
         from sparsetrack.review import export
         try:
-            export(data.folder.review_labels, u.um_per_px, u.s_per_frame, log=log)
+            export(data.folder.review_labels, u.per_px if u.scaled else None, u.s_per_frame, log=log)
             review = data.folder.review_labels.parent
             files += [p for p in (review / "reviewed_grains.csv", review / "reviewed_traces.csv",
                                   review / "reviewed_growth.csv") if p.exists()]

@@ -397,8 +397,8 @@ class GrainView(wx.Panel):
         if ctl.tool == "path" and ctl.path_pts:
             draw_path_tool(gc, [to_c(*p) for p in ctl.path_pts])
         # scale bar: 10 um (20 px without the pixel size)
-        um = ctl.data.units.um_per_px
-        bar = (10.0 / um if um else 20.0) * G["z"]
+        um = ctl.data.units.scaled
+        bar = (10.0 if um else 20.0) / ctl.data.units.per_px * G["z"]
         gc.SetPen(wx.Pen(wx.Colour(0, 0, 0, 200), 1))
         gc.SetBrush(wx.Brush(wx.Colour(248, 250, 252)))
         gc.DrawRectangle(w - 12 - bar, h - 15, bar, 4)

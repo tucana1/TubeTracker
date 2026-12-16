@@ -255,7 +255,7 @@ class GrowthCurve(Drawn):
         ymax = max(8.0, max(g["L"]), max(g.get("Lm") or [0.0])) * 1.1
         X = lambda b: l + b / max(nb - 1, 1) * (w - l - r)
         Y = lambda px: h - b_ - px / ymax * (h - t - b_)
-        scale = u.um_per_px or 1.0
+        scale = u.per_px
         for tick in nice_ticks(0, ymax * scale, 3):
             y = Y(tick / scale)
             self.line(gc, l, y, w - r, y, theme.GRID)

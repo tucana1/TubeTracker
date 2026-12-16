@@ -182,12 +182,11 @@ class RunData:
     def length_words(self, px: float | None) -> str:
         if px is None:
             return "-"
-        um = self.units.um(px)
-        return f"{um:.1f} µm" if um is not None else f"{px:.1f} px"
+        return f"{self.units.length(px):.1f} {self.units.length_unit}"
 
     def set_units(self, setup: dict) -> None:
         self.setup = setup
-        self.units = Units.from_setup(setup, self.folder.n_frames())
+        self.units = Units.from_setup(setup, self.folder.n_frames(), self.meta.get("zoom"))
         if not any(f.startswith("tip_of:") for res in self.model.values() for f in res.get("flags", [])):
             from sparsetrack.follow import shared_tips      # an analysis from before 0.12.0: looked for now
             for gid, (b, owner) in shared_tips(list(self.model.values()), self.meta).items():

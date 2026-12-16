@@ -120,14 +120,41 @@ def _counted(items: Iterable, total: int, progress) -> Iterable:
         progress(done, total)
 
 
+MAX_PIXELS = 6e6      # a resized frame has at most this many
+
+
+def look_for_zoom(info: MovieInfo, frames_per_bin: int) -> tuple[float, float | None, int]:
+    """``grains.find_zoom`` on the mean of 25 keyframes of the movie's second to fourth bin."""
+    from .grains import find_zoom
+    acc, n = None, 0
+    for frame, image in iter_keyframes(info):
+        if frame < frames_per_bin and info.n_frames > 2 * frames_per_bin:
+            continue
+        acc, n = (image.astype(np.float64) if acc is None else acc + image), n + 1
+        if n >= 25:
+            break
+    return find_zoom((acc / n).astype(np.float32)) if n else (1.0, None, 0)
+
+
+def _resized(frames, size: tuple[int, int], zoom: float):
+    import cv2
+    how = cv2.INTER_AREA if zoom < 1 else cv2.INTER_CUBIC
+    for frame, image in frames:
+        yield frame, cv2.resize(image, size, interpolation=how)
+
+
 def prepare(movie: str | Path, out_dir: str | Path, frames_per_bin: int = 300, ref_bins: int = 3,
-            ref_start: int | str = "auto", log=print, progress=None, sample: str | int = "keyframes") -> dict:
+            ref_start: int | str = "auto", log=print, progress=None, sample: str | int = "keyframes",
+            zoom: str | float = "auto") -> dict:
     """Build the cache for ``movie`` in ``out_dir`` and return its metadata.
 
     ``ref_start`` = first bin of the "before" reference, or "auto" (first settled bin). ``progress(done, total)``,
     if given, is called after every frame read (the TubeTracker app shows it). ``sample``: the frames averaged into
     each bin - "keyframes" (the default: in these x264 movies the other frames are predicted from them), "all", or
-    every k-th frame (an int).
+    every k-th frame (an int). ``zoom``: the frames are resized by this much; "auto": so that the grains get the size
+    SparseTrack was made on (``grains.find_zoom``; 1 for movies like the lab's, which are then taken as they are). All
+    coordinates and lengths of the cache and of what is read from it are in resized pixels: ``meta["zoom"]`` of them to
+    one of the movie's.
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -135,11 +162,24 @@ def prepare(movie: str | Path, out_dir: str | Path, frames_per_bin: int = 300, r
     info: MovieInfo = probe(movie)
     log(f"{info.path}: {info.n_frames} frames, {len(info.keyframes)} keyframes "
         f"(interval {info.keyframe_interval}), {info.width}x{info.height} @ {info.fps:g} fps")
+    if zoom == "auto":
+        zoom, radius, seen = look_for_zoom(info, frames_per_bin)
+        if radius is None:
+            log(f"grain size: not measured ({seen} grains seen); frames taken as they are")
+        elif zoom != 1.0:
+            log(f"grain size: radius {radius:.1f} px, so the frames are resized {zoom:.2f} times (SparseTrack knows grains of about 12.7 px)")
+    zoom = float(zoom)
+    height, width = info.height, info.width
+    if zoom != 1.0:
+        zoom = min(zoom, float(np.sqrt(MAX_PIXELS / (height * width))))       # a large field of small grains: no further
+        height, width = int(round(height * zoom)), int(round(width * zoom))
     every = None if sample == "keyframes" else (1 if sample == "all" else int(sample))
     frames = iter_keyframes(info) if every is None else iter_frames(info, every)
+    if zoom != 1.0:
+        frames = _resized(frames, (width, height), zoom)
     if progress is not None:
         frames = _counted(frames, len(info.keyframes) if every is None else -(-info.n_frames // every), progress)
-    counts = build_bins(frames, info.n_frames, frames_per_bin, (info.height, info.width), out_dir / "bins.npy")
+    counts = build_bins(frames, info.n_frames, frames_per_bin, (height, width), out_dir / "bins.npy")
     log(f"binned into {len(counts)} bins of {frames_per_bin} frames in {time.time() - started:.0f} s")
     per_bin = float(np.median(counts)) if len(counts) else 0.0
     if per_bin < 8 and every is None:  # SparseTrack was built on ~25 keyframes averaged per bin (one every 12 frames)
@@ -159,9 +199,11 @@ def prepare(movie: str | Path, out_dir: str | Path, frames_per_bin: int = 300, r
         "schema": SCHEMA,
         "sparsetrack_version": __version__,
         "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "movie": {**movie_identity(movie), "width": info.width, "height": info.height,
+        "movie": {**movie_identity(movie), "width": width, "height": height,
+                  **({"source_width": info.width, "source_height": info.height} if zoom != 1.0 else {}),
                   "n_frames": info.n_frames, "fps_container": info.fps,
                   "n_keyframes": len(info.keyframes), "keyframe_interval": info.keyframe_interval},
+        **({"zoom": round(zoom, 5)} if zoom != 1.0 else {}),
         "frames_per_bin": frames_per_bin,
         "sampling": "keyframes" if every is None else ("every frame" if every == 1 else f"every {every} frames"),
         "n_bins": int(len(counts)),

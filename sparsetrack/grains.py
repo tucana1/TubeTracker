@@ -84,6 +84,34 @@ def detect(reference: np.ndarray, r_min: int = 9, r_max: int = 18, ring_min: flo
     return annotate_layout(kept, reference.shape)
 
 
+RADIUS, AS_IS = 12.7, (10.5, 15.5)  # px: the grains everything here was made on (medians of the lab's movies 12.2-13.2);
+                                   # a movie whose grains are between these two is taken as it is
+ZOOMS = 1.15 ** np.arange(-12.0, 11.0)   # tried: grains of about 4 (in a 1280 x 1024 movie) to 58 px radius
+
+
+def find_zoom(reference: np.ndarray) -> tuple[float, float | None, int]:
+    """How much a movie must be enlarged for its grains to be the size SparseTrack knows, from an early image of it:
+    (factor, the grains' median radius as they are, how many were seen). The image is tried at many sizes; what counts
+    is the summed rim contrast of the grains found at the known size (on five movies it peaks at the true size, the
+    next best size at half of that or less). (1, None, n) where fewer than three grains show at any size."""
+    best = (0.0, 1.0, 0.0, 0)
+    h, w = reference.shape
+    for z in ZOOMS:
+        if min(h, w) * z < 120 or h * w * z * z > 1.2e7:
+            continue
+        im = reference if abs(z - 1) < 1e-6 else cv2.resize(reference.astype(np.float32), None, fx=z, fy=z,
+                                                            interpolation=cv2.INTER_AREA if z < 1 else cv2.INTER_LINEAR)
+        found = [g for g in detect(im, flatfield=True) if g["ring_contrast"] >= 20 and AS_IS[0] <= g["r"] <= AS_IS[1]]
+        score = sum(min(g["ring_contrast"], 80.0) for g in found)
+        if len(found) >= 3 and score > best[0]:
+            best = (score, float(z), float(np.median([g["r"] for g in found])), len(found))
+    score, z, r, n = best
+    if n < 3:
+        return 1.0, None, n
+    radius = r / z
+    return (1.0 if AS_IS[0] <= radius <= AS_IS[1] else RADIUS / radius), radius, n
+
+
 def annotate_layout(grains: list[dict], shape: tuple[int, int], clump_factor: float = 2.4,
                     border_margin: float = 8.0) -> list[dict]:
     """Add id, nearest-neighbour distance, clump size and border flag; sort row-major."""
