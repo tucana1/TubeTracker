@@ -142,8 +142,8 @@ def swing(line: np.ndarray, rng, amp: float = 2.5, shift: float = 1.5) -> np.nda
 
 
 class Data:
-    def __init__(self, movies, rng, T=128, v2=False):
-        self.rng, self.T, self.sets, self.v2 = rng, T, [], v2
+    def __init__(self, movies, rng, T=128, v2=False, paint=0.0):
+        self.rng, self.T, self.sets, self.v2, self.paint, self.painted = rng, T, [], v2, paint, []
         for m in movies:
             z = np.load(OUT / f"items_{m}.npz")
             xs = [np.load(TD / f"{stem}_{m}.npy", mmap_mode="r") if (TD / f"{stem}_{m}.npy").exists() else None
@@ -151,6 +151,11 @@ class Data:
             w = np.where(z["L"] >= 60, 2.0, 1.0)
             self.sets.append({"x": xs, "src": z["src"], "idx": z["idx"], "pts": z["pts"], "sigma": z["sigma"], "w": w / w.sum()})
             print(f"{m}: {len(w)} items", flush=True)
+            if paint > 0:                                  # long tubes painted into this movie's frames (paint.py)
+                z = np.load(OUT / f"itemsP_{m}.npz")
+                self.painted.append({"x": [np.load(TD / f"samplesP_{m}.npy", mmap_mode="r")], "src": z["src"], "idx": z["idx"],
+                                     "pts": z["pts"], "sigma": z["sigma"], "w": np.full(len(z["L"]), 1.0 / len(z["L"]))})
+                print(f"{m}: {len(z['L'])} painted items", flush=True)
         self.jj, self.ii = np.meshgrid(np.arange(T, dtype=np.float32), np.arange(T, dtype=np.float32))
 
     def cut(self) -> float:
@@ -162,7 +167,8 @@ class Data:
     def sample(self):
         rng, T = self.rng, self.T
         for _ in range(20):
-            d = self.sets[rng.integers(len(self.sets))]
+            sets = self.painted if self.paint > 0 and rng.random() < self.paint else self.sets
+            d = sets[rng.integers(len(sets))]
             i = int(rng.choice(len(d["w"]), p=d["w"]))
             line = d["pts"][i]
             line = line[np.isfinite(line[:, 0])].astype(np.float64)
@@ -223,7 +229,7 @@ def train(args) -> None:
     import torch.nn.functional as F
     torch.set_num_threads(2)
     torch.manual_seed(args.seed)
-    data = Data(args.train, np.random.default_rng(args.seed), v2=args.v2)
+    data = Data(args.train, np.random.default_rng(args.seed), v2=args.v2, paint=args.paint)
     widths = tuple(int(w) for w in args.widths.split(","))
     dev = "mps" if torch.backends.mps.is_available() else "cpu"
     net = unet(len(CHANNELS3) + 2, 2, widths)
@@ -240,7 +246,7 @@ def train(args) -> None:
         opt.load_state_dict(ck["opt"])
         sched.load_state_dict(ck["sched"])
         first = ck["it"] + 1
-        data = Data(args.train, np.random.default_rng([args.seed, first]), v2=args.v2)
+        data = Data(args.train, np.random.default_rng([args.seed, first]), v2=args.v2, paint=args.paint)
         print(f"carried on from step {first - 1}", flush=True)
     for it in range(first, args.iters + 1):
         x, hm, pos, body = (torch.from_numpy(v).to(dev) for v in data.batch(args.batch))
@@ -539,6 +545,7 @@ if __name__ == "__main__":
     ap.add_argument("--widen", type=float, default=0.0, help="run: px of reach added per bin without growth (to 90 px)")
     ap.add_argument("--snap", default="window", choices=("window", "across"), help="run, auto: the anchor's rule")
     ap.add_argument("--relay", action="store_true", help="auto: carry on from the reader's tube wherever it has got further")
+    ap.add_argument("--paint", type=float, default=0.0, help="training: the share of painted long tubes (paint.py)")
     ap.add_argument("--tta", type=int, default=1, choices=(1, 2, 4, 8), help="run, auto: mirrored and turned views averaged")
     a = ap.parse_args()
     globals()["SNAP"], globals()["TTA"] = a.snap, a.tta
