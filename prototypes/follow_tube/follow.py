@@ -142,8 +142,18 @@ def swing(line: np.ndarray, rng, amp: float = 2.5, shift: float = 1.5) -> np.nda
 
 
 class Data:
-    def __init__(self, movies, rng, T=128, v2=False, paint=0.0):
+    def __init__(self, movies, rng, T=128, v2=False, paint=0.0, own=None, share=0.5):
         self.rng, self.T, self.sets, self.v2, self.paint, self.painted = rng, T, [], v2, paint, []
+        self.own, self.share = None, share
+        if own:                                            # (movie, grains): a few checked grains of the movie to be read
+            m, gids = own
+            z = np.load(OUT / f"items_{m}.npz")
+            w = np.where(z["L"] >= 60, 2.0, 1.0) * np.isin(z["gids"][z["grain"]], list(gids))
+            xs = [np.load(TD / f"{stem}_{m}.npy", mmap_mode="r") if (TD / f"{stem}_{m}.npy").exists() else None
+                  for stem in ("samples3", "samplesD")]
+            w = w * (z["src"] == 0)                        # the person's own traces only
+            self.own = {"x": xs, "src": z["src"], "idx": z["idx"], "pts": z["pts"], "sigma": z["sigma"], "w": w / w.sum()}
+            print(f"{m}: {int((w > 0).sum())} items of {len(gids)} checked grains", flush=True)
         for m in movies:
             z = np.load(OUT / f"items_{m}.npz")
             xs = [np.load(TD / f"{stem}_{m}.npy", mmap_mode="r") if (TD / f"{stem}_{m}.npy").exists() else None
@@ -168,7 +178,7 @@ class Data:
         rng, T = self.rng, self.T
         for _ in range(20):
             sets = self.painted if self.paint > 0 and rng.random() < self.paint else self.sets
-            d = sets[rng.integers(len(sets))]
+            d = sets[rng.integers(len(sets))] if self.own is None or rng.random() >= self.share else self.own
             i = int(rng.choice(len(d["w"]), p=d["w"]))
             line = d["pts"][i]
             line = line[np.isfinite(line[:, 0])].astype(np.float64)
@@ -229,12 +239,15 @@ def train(args) -> None:
     import torch.nn.functional as F
     torch.set_num_threads(2)
     torch.manual_seed(args.seed)
-    data = Data(args.train, np.random.default_rng(args.seed), v2=args.v2, paint=args.paint)
+    own = (args.adapt.split(":")[0], args.adapt.split(":")[1].split(",")) if args.adapt else None
+    data = Data(args.train, np.random.default_rng(args.seed), v2=args.v2, paint=args.paint, own=own)
     widths = tuple(int(w) for w in args.widths.split(","))
     dev = "mps" if torch.backends.mps.is_available() else "cpu"
     net = unet(len(CHANNELS3) + 2, 2, widths)
     with torch.no_grad():
         net.head.bias[0] = -2.19
+    if args.init:                                         # carried on from a trained network
+        net.load_state_dict(torch.load(str(OUT / f"{args.init}.pt"), map_location="cpu", weights_only=False)["state"])
     net = net.to(dev)
     opt = torch.optim.AdamW(net.parameters(), lr=args.lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=args.iters, pct_start=0.05)
@@ -246,7 +259,7 @@ def train(args) -> None:
         opt.load_state_dict(ck["opt"])
         sched.load_state_dict(ck["sched"])
         first = ck["it"] + 1
-        data = Data(args.train, np.random.default_rng([args.seed, first]), v2=args.v2, paint=args.paint)
+        data = Data(args.train, np.random.default_rng([args.seed, first]), v2=args.v2, paint=args.paint, own=own)
         print(f"carried on from step {first - 1}", flush=True)
     for it in range(first, args.iters + 1):
         x, hm, pos, body = (torch.from_numpy(v).to(dev) for v in data.batch(args.batch))
@@ -577,6 +590,8 @@ if __name__ == "__main__":
     ap.add_argument("--relay", action="store_true", help="auto: carry on from the reader's tube wherever it has got further")
     ap.add_argument("--paint", type=float, default=0.0, help="training: the share of painted long tubes (paint.py)")
     ap.add_argument("--straight", type=float, default=0.0, help="run, auto: a tip that needs a sharp turn counts for less")
+    ap.add_argument("--init", help="training: start from this network")
+    ap.add_argument("--adapt", help="training: MOVIE:GID,GID,... half the items from these grains of the movie to be read")
     ap.add_argument("--tta", type=int, default=1, choices=(1, 2, 4, 8), help="run, auto: mirrored and turned views averaged")
     a = ap.parse_args()
     globals()["SNAP"], globals()["TTA"], globals()["STRAIGHT"] = a.snap, a.tta, a.straight

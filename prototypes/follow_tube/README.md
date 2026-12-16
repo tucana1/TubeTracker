@@ -89,3 +89,11 @@ every grain read, 15 of 63 are flagged.
 
 Averaging the tip detector's maps over four views the same way (`four_movies/det_views.py`): movie 1 35 against 34 of
 50, wild type 40 against 41 of 77, for four times the time: not used.
+
+**More labels would not help the follower.** The network trained on the wild type itself (`fol2_all`) reads 49 of the
+wild type's 83 traces, 4 of 17 of 200 px or more: no better than one that never saw it (48, 7 of 17). Taught 800 steps
+on ten checked grains of the movie (`--init --adapt`), it reads the other twenty as before (29 against 30 of 53) and
+even those ten (18 and 18 of 30). What fails is the step-by-step procedure: of 21 long readings that are wrong, 7 have
+changed onto another tube, 4 never started, 2 or 3 are on their tube and a little short (the other 7 or 8 no longer lie
+along the annotator's later path at their base, part of which is the tube's own swing).
+
