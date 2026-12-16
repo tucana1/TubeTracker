@@ -195,3 +195,10 @@ def test_the_summary_says_which_grains_are_counted_and_a_grain_what_else_was_fou
     assert any(n.startswith("moved ") for n in data.notes(g3))  # it drifted 12.5 px and was followed
     unsure = [r for g in grains for r in g["check"] if r["code"] == "unsure"]
     assert all("the model reads" in r["detail"] for r in unsure)
+
+
+def test_a_movie_unlike_the_labs_is_said_to_be(data):
+    plain = {w["text"] for w in data.warnings()}
+    data.meta = {**data.meta, "keyframes_per_bin": [3] * 40, "zoom": 3.0}
+    new = {w["text"] for w in data.warnings()} - plain
+    assert new == {"few frames", "small grains"}

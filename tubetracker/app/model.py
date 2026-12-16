@@ -633,6 +633,22 @@ class RunData:
             out.append({"text": f"{lost} of {len(grains)} grains lost partway", "bin": None,
                         "detail": "Many grains burst, drifted out of view or were swept off: their numbers stop when "
                                   "they were lost."})
+        jumped = sum(1 for g in grains if any(f.startswith("tip_of:") for f in g.get("flags", [])))
+        if len(grains) >= 10 and jumped / len(grains) > 0.1:
+            out.append({"text": f"crowded: {jumped} of {len(grains)} tubes confused", "bin": None,
+                        "detail": "Tubes cross a lot here, and some readings have jumped onto another grain's tube. They are "
+                                  "first in the checks."})
+        seen = self.meta.get("keyframes_per_bin") or []
+        if seen and float(np.median(seen)) < 8:
+            out.append({"text": "few frames", "bin": None,
+                        "detail": f"Only about {np.median(seen):.0f} full frames go into each time step (8 or more are wanted): the "
+                                  f"pictures are noisy, and faint or young tubes will be missed more often. Record more often, or "
+                                  f"save the movie with more keyframes."})
+        zoom = float(self.meta.get("zoom") or 1.0)
+        if not 0.4 <= zoom <= 2.5:
+            out.append({"text": f"{'small' if zoom > 1 else 'large'} grains", "bin": None,
+                        "detail": f"The grains are {'much smaller' if zoom > 1 else 'much larger'} in this movie than in the ones "
+                                  f"TubeTracker was made on. Check the first readings closely."})
         return out
 
     def route(self, gid: str, b: int) -> tuple[list, bool]:
