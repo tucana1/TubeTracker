@@ -93,12 +93,47 @@ def build(movie: str) -> None:
     (OUT / f"arb_{movie}.pkl").write_bytes(pickle.dumps(out))
 
 
+def support(movie: str) -> None:
+    """Adds to the follower's and the reader's candidates the share of their drawn body that lies on the tube map
+    (the tracer's lies on it by its making): {(grain, time): {"follower": share, "reader": share}}."""
+    from sparsetrack.report import turned_path
+    from sparsetrack.review import to_length
+    mv, Tr = Movie3(movie), Tracer(movie)
+    C = pickle.loads((OUT / f"arb_{movie}.pkl").read_bytes())
+    B = pickle.loads((OUT / f"auto_{movie}_{NETS[movie]}_s2_relay_across_tta4.bodies.pkl").read_bytes())
+    P = json.loads((BENCH / f"{movie}_v11" / "predictions.json").read_text())
+    pred = {g["id"]: g for g in P["grains"]}
+    out = {}
+    for gid, rows in C.items():
+        D = tiptraj.drift_per_bin(pred[gid], mv.rs, mv.nb + 1)
+        r = float(pred[gid].get("r") or 12.0)
+        for t, cand in rows.items():
+            b = t + mv.rs
+            M = cv2.dilate(np.asarray(Tr.P[b]), np.ones((5, 5), np.uint8)) if any(c[0] != "tracer" for c in cand) else None
+            c0 = np.array([pred[gid]["x"], pred[gid]["y"]]) + D[b]
+            for c in cand:
+                if c[0] == "tracer":
+                    continue
+                if c[0] == "follower":
+                    q = np.asarray(B[gid][min(B[gid], key=lambda k: abs(k - b))], float) + D[b]
+                else:
+                    q = turned_path(pred[gid], t, P)
+                    q = to_length(q, c[1]) + D[b] if len(q) >= 2 else np.zeros((0, 2))
+                q = tiptraj._resample(q, 2.0)[0] if len(q) >= 2 else q
+                q = q[np.hypot(*(q - c0).T) > r + 2] if len(q) else q           # what lies outside the grain
+                if len(q) < 3:
+                    continue
+                x = np.clip(np.round(q - 0.5).astype(int), 0, [M.shape[1] - 1, M.shape[0] - 1])
+                out.setdefault((gid, t), {})[c[0]] = float((M[x[:, 1], x[:, 0]] >= 100).mean())
+    (OUT / f"arbs_{movie}.pkl").write_bytes(pickle.dumps(out))
+
+
 # how a candidate is paid and what a step may do
 W = {"base": 0.15, "follower": 0.10, "reader": 0.0, "tracer": 0.0, "cap": 1.0, "vmax": 5.0, "slack": 6.0, "jump": 0.5,
-     "switch": 0.15, "miss": 0.0}
+     "switch": 0.15, "miss": 0.0, "on": 0.5, "apart": 10.0}
 
 
-def choose(rows: dict[int, list], F: np.ndarray, w: dict) -> np.ndarray:
+def choose(rows: dict[int, list], F: np.ndarray, w: dict, on: dict | None = None) -> np.ndarray:
     """The lengths over time of the best story through the candidates (``F``: the follower's, kept before the first)."""
     ts = sorted(rows)
     nodes = [(t, *c) for t in ts for c in rows[t]]
@@ -109,6 +144,8 @@ def choose(rows: dict[int, list], F: np.ndarray, w: dict) -> np.ndarray:
     E = np.array([n[3] for n in nodes], float)
     src = np.array([n[1] for n in nodes])
     pay = w["base"] + np.minimum(np.array([n[4] for n in nodes]), w["cap"]) + np.array([w[s] for s in src])
+    if on is not None and w["on"]:                                        # a body that is not on a tube costs
+        pay = pay - w["on"] * np.array([1.0 - on.get(n[0], {}).get(n[1], 1.0) for n in nodes])
     best, prev = np.full(len(nodes), -1e9), np.full(len(nodes), -1)
     start = L <= 40.0                                                     # a story begins with a short tube
     for k in range(len(nodes)):
@@ -139,6 +176,9 @@ def choose(rows: dict[int, list], F: np.ndarray, w: dict) -> np.ndarray:
     m = n >= x[0]
     out[m] = np.interp(n[m], x, y)
     out[m] = _isotonic(out[m])
+    near = np.abs(out - F) <= w["apart"]          # one tube by both: the follower measures it better
+    out = np.where(near, F, out)
+    out[m] = _isotonic(out[m])
     return out
 
 
@@ -147,11 +187,13 @@ def marks(w: dict, movies=("ld", "m2", "m1", "wt"), show: bool = False):
     for m in movies:
         C = pickle.loads((OUT / f"arb_{m}.pkl").read_bytes())
         S = json.loads((OUT / f"auto_{m}_{NETS[m]}_s2_relay_across_tta4.json").read_text())
+        f = OUT / f"arbs_{m}.pkl"
+        on = pickle.loads(f.read_bytes()) if f.exists() else None
         T = targets(m, list(S))
         t = np.zeros(4, int)
         for gid in S:
             F = np.asarray(S[gid]["follower"], float)
-            G = choose(C[gid], F, w) if gid in C else F
+            G = choose(C[gid], F, w, None if on is None else {t_: on.get((gid, t_), {}) for t_ in C[gid]}) if gid in C else F
             for i, st, h, _ in T[gid]["traces"]:
                 if st != "full":
                     continue
@@ -169,6 +211,9 @@ def marks(w: dict, movies=("ld", "m2", "m1", "wt"), show: bool = False):
 if __name__ == "__main__":
     if sys.argv[1] == "build":
         build(sys.argv[2])
+        support(sys.argv[2])
+    elif sys.argv[1] == "support":
+        support(sys.argv[2])
     else:
         w = {**W, **{k: float(v) for k, v in (a.split("=") for a in sys.argv[2:] if "=" in a)}}
         have = [m for m in ("ld", "m2", "m1", "wt") if (OUT / f"arb_{m}.pkl").exists()]
