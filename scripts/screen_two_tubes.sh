@@ -13,4 +13,4 @@ nice -n 10 $PY -m prototypes.multi_tube.run_real --cache "$RUN/cache" > "runs/re
 nice -n 10 $PY -m prototypes.multi_tube.rim_tracks "$RUN" >> "runs/research/multi_tube/screen_$NAME.log"
 nice -n 10 $PY -m prototypes.multi_tube.rim_sheet "$RUN" >> "runs/research/multi_tube/screen_$NAME.log" || true
 $PY -m prototypes.multi_tube.both "$NAME"
-echo "pictures of the rim screen's grains: runs/research/multi_tube/rim_sheet_$NAME.png"
+[ -f "runs/research/multi_tube/rim_sheet_$NAME.png" ] && echo "pictures of the rim screen's grains: runs/research/multi_tube/rim_sheet_$NAME.png"
