@@ -337,7 +337,7 @@ def shared_tips(grains: list[dict], meta: dict) -> dict[str, tuple[int, str]]:
     Every grain is read by itself, so in a crowded field two readings can end on one tip, and one of them is wrong. The
     one whose tip it is was growing there; the other came by a leap (16-170 px on the labelled movies). Held out (bench
     v12), the last length of the grains this picks was wrong 8 times of 10 (others 27 of 78), by 26% at the median
-    (others 4%); by the model's own confidence they came up to 24th in their check list. Giving the tip back and
+    (others 4%); with the readings settled at crossings (0.13.0) 6 of 11 (others 21 of 77); by the model's own confidence they came up to 24th in their check list. Giving the tip back and
     following them again does not help: they stay where they were (prototypes/follow_tube/own.py)."""
     from .tiptraj import drift_per_bin
     nb, fpb = int(meta["n_bins"]), int(meta["frames_per_bin"])

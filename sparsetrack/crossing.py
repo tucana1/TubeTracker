@@ -17,7 +17,8 @@ long exactly.
 Leave one movie out (16 Dec 2026, four movies): 203 of 291 traced lengths within tolerance against 198 for the follower
 alone (movie 1 39 against 37 of 50, the wild type 51 against 48 of 83, the other two the same), tubes of 200 px or more
 11 of 19 against 7, the mean error of all 9.3 px against 11.0. Without ``in_trouble`` 204, but a healthy reading of 40 px
-(annotator 35) became 161. Every setting below halved or doubled: 201 to 205 (``prototypes/follow_tube/settle.py``)."""
+(annotator 35) became 161. The story's settings varied one at a time, widely: 201 to 205
+(``prototypes/follow_tube/arbiter.py``, ``settle.py``)."""
 from __future__ import annotations
 
 import math

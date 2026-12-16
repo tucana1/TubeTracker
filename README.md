@@ -74,12 +74,13 @@ when **the movie's focus changed** (movie 2 was out of focus from about bin 13 t
 meanwhile are seen only once it is sharp again, so onsets at that time mean "visible by" (flag
 `onset_at_focus_change`).
 
-**Long tubes** (SparseTrack 0.11.0 and 0.12.0, Dec 2026): in crowded fields readings used to stall where tubes cross. A
+**Long tubes** (SparseTrack 0.11.0 to 0.13.0, Dec 2026): in crowded fields readings used to stall where tubes cross. A
 second network, the follower (`sparsetrack/follow.py`), is told which tube it is on (the tube's own earlier body) and
 asked only where that tube ends now; it and the reader relay each other past the crossings each stalls at. Each of
-the four labelled movies read with networks that never saw it: 198 of 291 traced lengths within tolerance against
-183 before (wild type 48 against 41 of 83; tubes of 200 px or more 7 of 19 against 2), onsets unchanged; long
-tubes are still the hardest (docs/status-2026-09-29.md, 10 and 16 Dec). Where a reading has jumped onto another
+the four labelled movies read with networks that never saw it: 203 of 291 traced lengths within tolerance against
+183 before (wild type 51 against 41 of 83; tubes of 200 px or more 11 of 19 against 2), onsets unchanged. Where the
+follower is in trouble the tube is traced afresh, straight through crossings, and the one growth story that fits all
+answers is kept (`sparsetrack/crossing.py` ; docs/status-2026-09-29.md, 10 and 16 Dec). Where a reading has jumped onto another
 tube's tip the check list says so, first.
 
 **How far to trust the model unchecked** (30 Sep - 1 Oct 2026, SparseTrack 0.8.1-0.8.3, against one annotator's traces; length

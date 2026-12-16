@@ -97,3 +97,30 @@ even those ten (18 and 18 of 30). What fails is the step-by-step procedure: of 2
 changed onto another tube, 4 never started, 2 or 3 are on their tube and a little short (the other 7 or 8 no longer lie
 along the annotator's later path at their base, part of which is the tube's own swing).
 
+## 16 Dec 2026, later: a second opinion through crossings (`sparsetrack/crossing.py`)
+
+If the step-by-step procedure is the limit, ask something without a memory. October's streamline tracer
+(`prototypes/tipgraph/streamline.py`: in one bin's tube map, straight through crossings) had been set aside as no better
+than the reader. It is right on *other* tubes than the follower (traces of 40 px or more, held out):
+
+| | follower | tracer, started by the program at the rim (`carry.py`) | one of the two |
+|---|---|---|---|
+| wild type (53) | 32 | 28 | 41 |
+| movie 1 (16) | 8 | 11 | 13 |
+
+`arbiter.py` (prototype) and `settle.py` (the package's code on kept candidates; all four movies in 80 s) lay the
+answers of follower, reader and tracer side by side every 3 bins and keep the one story through them (a dynamic
+programme: ends at seen tips, bodies on the map, growth no faster than tubes grow), first settings tried:
+
+| lengths within tolerance | sparse (104) | movie 2 (54) | movie 1 (50) | wild type (83) | all | mean error, px |
+|---|---|---|---|---|---|---|
+| follower, four views (0.12.0) | 78 | 35 | 37 | 48 | 198 | 3.1 / 4.1 / 11.4 / 25.2 |
+| settled | 78 | 35 | 40 | 51 | 204 | 3.0 / 6.3 / 7.3 / 21.1 |
+| **settled, only where the follower is in trouble** | 78 | 35 | 39 | 51 | **203** | 3.0 / 4.6 / 7.6 / 21.4 |
+
+In trouble = no tip seen at its end or its body off the map in most looks within 15 bins. Without that a healthy
+reading of 40 px (movie 2 g011, annotator 35) became 161. The prototype's settings varied one at a time, widely: 201 to
+205. Not worth it: a later tube made to pass through where its end was (202), maps averaged over 3 bins, a tracer that
+stops later or bridges longer gaps, looks every 2 bins (203-204), the lengths of agreeing methods averaged (198-204).
+One of the candidates is right on 235: what is missing is knowing which, not another candidate.
+
