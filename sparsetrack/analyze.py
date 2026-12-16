@@ -278,7 +278,7 @@ class Params:
     # carries on from the reading's tube wherever that has got further; lengths, tips and drawn routes from there on
     # are its (0.11.0 on; each movie read with networks that never saw it: 195 of 291 lengths against 183, 95%
     # interval of the difference +2 to +23 over grains, no movie fewer; 200 px or more 7 of 19 against 2; onsets the
-    # same; about 30 s more a germinated grain). "off" = the reading alone (0.10.0)
+    # same; 0.12.0, its answer averaged over four views: 198, and 179 against 169 with the tip right as well). "off" = the reading alone (0.10.0)
     follow: str = "relay"
     follow_model: str | None = None       # the follower network (default follow.MODEL)
     # grains read at once in worker processes (each grain is read on its own: the same results); 0: up to 3 (half

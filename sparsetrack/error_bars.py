@@ -3,7 +3,7 @@
 The unchecked grains are filled in many times over with errors the model is known to make. A draw takes one labelled
 movie (a movie's errors go together: in a crowded one everything is read short) and gives every unchecked grain the
 error the model made on one of that movie's grains of about the same confidence, read by networks that had never seen
-the movie (``models/errors_v12.json``: four movies, 109 grains). The grains already checked here are a source of
+the movie (``models/errors.json``: four movies, 109 grains). The grains already checked here are a source of
 errors as well, the likelier the more there are (n / (n + SELF)). The movie's number is computed in every draw; the
 range is the middle 95% of them, set round the number shown.
 
@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-ERRORS = Path(__file__).parent / "models" / "errors_v12.json"
+ERRORS = Path(__file__).parent / "models" / "errors.json"
 MIN_CHECKED = 10
 SELF = 10.0          # this movie's own checked grains count as a source like one labelled movie once there are ~3 of 4
 NEAR = 8             # an error comes from one of this many grains nearest in confidence

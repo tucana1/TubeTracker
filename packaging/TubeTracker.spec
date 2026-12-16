@@ -14,7 +14,7 @@ from tubetracker.app import VERSION
 MAC = sys.platform == "darwin"
 USED = ("tubes_bn_real_4", "tips_v4_all", "exit_v1_all", "follow_v1_all")  # the networks the default analysis reads with
 datas = [(str(ROOT / "sparsetrack" / "models" / f"{m}.pt"), "sparsetrack/models") for m in USED]
-datas += [(str(ROOT / "sparsetrack" / "models" / "errors_v12.json"), "sparsetrack/models")]
+datas += [(str(ROOT / "sparsetrack" / "models" / "errors.json"), "sparsetrack/models")]
 datas += [(str(ROOT / "tubetracker" / "app" / "icon.svg"), "tubetracker/app"),
           (str(HERE / "example" / "Example_movie.mp4"), "example"),
           (str(ROOT / "LICENSE"), "."), (str(HERE / "THIRD_PARTY.txt"), ".")]

@@ -12,6 +12,7 @@ import argparse
 import os
 import subprocess
 import sys
+import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -35,6 +36,7 @@ from .runfolder import DEFAULT_RUNS_ROOT, MOVIE_SUFFIXES, RunFolder, find_runs, 
 from .system import FILE_MANAGER, FROZEN, MAC, REPO, keys, reveal, working_dir
 
 ICON = Path(__file__).with_name("icon.svg")
+DOWNLOAD = "https://github.com/tucana1/TubeTracker/releases/latest"
 EXAMPLE_SETUP = {"duration_s": 6 * 3600.0, "um_per_px": 0.65, "sample_id": "Example", "notes": "Computer-drawn."}
 MODES = (("n", "Movie"), ("h", "Contrast"), ("g", "Growth"))
 
@@ -259,6 +261,7 @@ class MainFrame(wx.Frame):
         h = wx.Menu()
         add(h, "help", "TubeTracker Help\tF1", self.on_help)
         add(h, "keys", "Keyboard Shortcuts", lambda: ShortcutsDialog(self).ShowModal())
+        add(h, "latest", "Get the Latest Version...", lambda: webbrowser.open(DOWNLOAD))
         about = h.Append(wx.ID_ABOUT, "About TubeTracker")
         self.Bind(wx.EVT_MENU, lambda e: self.on_about(), about)
         mb.Append(h, "Help")

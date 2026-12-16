@@ -2,7 +2,7 @@
 to every grain checked.
 
     python -m prototypes.population.error_bars [--draws 2000]
-    python -m prototypes.population.error_bars build       # sparsetrack/models/errors_v12.json
+    python -m prototypes.population.error_bars build       # sparsetrack/models/errors.json
 
 Filling in the unchecked grains many times over: a draw takes one earlier movie (its grains' errors go together: one
 movie's model reads everything short, another's does not), and gives every unchecked grain the error the model made on
@@ -11,7 +11,7 @@ this movie have been checked, they are a source of errors too, the likelier the 
 movie's number is computed in every draw; its 95% interval is the middle 95% of them. Nothing is assumed about the
 shape of the errors, and any number of the movie can be given its interval this way.
 
-Judged leave one movie out (errors from the three other movies' held-out readings, ``bench v12``): how often the
+Judged leave one movie out (errors from the three other movies' held-out readings, ``bench v13``): how often the
 interval holds the annotator's number and how wide it is, when the first n grains of the app's check list (least sure
 first) have been checked, or n at random."""
 from __future__ import annotations
@@ -30,7 +30,7 @@ from prototypes.four_movies.bench import MOVIES, OUT, REPO
 NEVER = eb.NEVER
 
 
-def table(movie: str, name: str = "v12") -> dict[str, np.ndarray]:
+def table(movie: str, name: str = "v13") -> dict[str, np.ndarray]:
     """Per labelled grain: person's and model's last length and growth (nan: not traced), onset (bins), confidence."""
     pred = json.loads((OUT / f"{movie}_{name}" / "predictions.json").read_text())
     rep = score(load(str(REPO / MOVIES[movie][1])), pred)
@@ -70,7 +70,7 @@ def numbers(L, R, O) -> np.ndarray:
     return eb.numbers(L, R, O)
 
 
-def build(name: str = "v12") -> None:
+def build(name: str = "v13") -> None:
     """The errors of every labelled movie's held-out reading, for the package (no names, no places)."""
     movies = []
     for m in MOVIES:

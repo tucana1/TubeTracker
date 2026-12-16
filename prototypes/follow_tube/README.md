@@ -58,3 +58,34 @@ The sparse movie's and movie 1's folds ran later, once the machine was on mains 
 
 Files under `runs/research/follow_tube` (not in git): `items_<movie>.npz`, `fol2_*.pt`, logs of every run.
 `fol2_all.pt` (all four movies) is the one shipped as `sparsetrack/models/follow_v1_all.pt`.
+
+## 16 Dec 2026: what limits the follower now
+
+All held out (leave one movie out, `auto --relay --snap across`), lengths within tolerance, isotonic:
+
+| | wild type (83) | movie 1 (50) | movie 2 (54) | sparse (104) | all |
+|---|---|---|---|---|---|
+| 0.11.0 | 48 | 36 | 33 | 78 | 195 |
+| **four mirrored and turned views averaged** (`--tta 4`) | 48 | 37 | 35 | 78 | **198** |
+| + trained 10,000 steps instead of 3,500 (`fol3`) | 46 | | | | |
+| + painted long tubes in 2 of 5 training items (`paint.py`, `fol4`) | 47 | | 35 | | |
+| + a tip that needs a sharp turn discounted (`--straight 1`) | 46 | 37 | 35 | | |
+| + a tip has one owner, the leaper is followed again without it (`own.py`) | 48 | 37 | 35 | 78 | 198 |
+
+(Rows 3-5 are as stepped, not isotonic; as stepped, row 2 is 48, 37, 35, 78. Empty: not run, the wild type had decided it.)
+
+Three differently trained networks fail on the same wild-type tubes at the same places (30 of 83 traces wrong for all).
+Sheets of those places (`stuck.py`): the tube meets another tube, or passes under a grain, and comes out beyond it faint
+and out of focus; the follower stops there or takes the other tube's tip. Neither more training, nor 8,000 made-up long
+tubes, nor a liking for straight lines gets past that. By length (198): 37 of the 93 wrong traces are of tubes under 15
+px (tolerance 2 px), 24 of followed tubes of 60 px or more. The annotator's own repeatability is 79%; the sparse movie
+(75%) and movie 1 (74%) are close to it, the wild type (58%) and movie 2 (65%) are not.
+
+What the sheets did give: two readings on one tip. One of them leapt there (16-170 px in a step, the owner 0-5), and it
+is wrong: `sparsetrack.follow.shared_tips`, held out 8 of 10 flagged grains with their last length wrong (others 27 of
+78; p = 0.008), off by 26% at the median (others 4%). The analysis flags them (`tip_of:<owner>:<frame>`) and the app's
+check list puts them first; by confidence alone they came as late as 24th. On the wild type as the app analyses it,
+every grain read, 15 of 63 are flagged.
+
+Averaging the tip detector's maps over four views the same way (`four_movies/det_views.py`): movie 1 35 against 34 of
+50, wild type 40 against 41 of 77, for four times the time: not used.
