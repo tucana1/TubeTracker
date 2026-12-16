@@ -80,7 +80,7 @@ asked only where that tube ends now; it and the reader relay each other past the
 the four labelled movies read with networks that never saw it: 203 of 291 traced lengths within tolerance against
 183 before (wild type 51 against 41 of 83; tubes of 200 px or more 11 of 19 against 2), onsets unchanged. Where the
 follower is in trouble the tube is traced afresh, straight through crossings, and the one growth story that fits all
-answers is kept (`sparsetrack/crossing.py` ; docs/status-2026-09-29.md, 10 and 16 Dec). Where a reading has jumped onto another
+answers is kept (`sparsetrack/crossing.py`; docs/status-2026-09-29.md, 10 and 16 Dec). Where a reading has jumped onto another
 tube's tip the check list says so, first.
 
 **How far to trust the model unchecked** (30 Sep - 1 Oct 2026, SparseTrack 0.8.1-0.8.3, against one annotator's traces; length
