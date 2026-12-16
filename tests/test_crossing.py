@@ -68,3 +68,29 @@ def test_a_healthy_follower_is_left_alone():
     assert not X.in_trouble(t, well, 70).any()
     assert X.in_trouble(t, lost, 70).all() and X.in_trouble(t, off, 70).all()
     assert X.in_trouble(t, [[cand("reader", 20)] for _ in t], 70).all()          # none at all: nothing to leave alone
+
+
+def test_a_tube_that_was_out_unread_moves_the_onset_back():
+    t = np.arange(8, 100)
+    px = np.zeros(100)
+    px[80:] = 5.0                                                # read at last, far too short
+    cands = [[cand("tracer", 10 + (t_ - 20))] if t_ >= 20 else [] for t_ in t]
+    got = X.merge(px, t, cands)
+    assert got["onset"] == 20 and abs(got["px"][60] - 50) < 1 and not got["px"][:20].any()
+
+
+def test_something_seen_long_before_and_lost_is_not_the_tube():
+    t = np.arange(8, 100)
+    px = np.zeros(100)
+    px[80:] = 10.0 + np.arange(20)
+    cands = [[cand("tracer", 14)] if t_ < 30 else [cand("tracer", 10 + t_ - 80)] if t_ >= 78 else [] for t_ in t]
+    got = X.merge(px, t, cands)
+    assert got is None or got["onset"] is None or got["onset"] >= 78
+
+
+def test_a_grain_never_read_germinated_if_a_tube_is_seen_to_the_end():
+    t = np.arange(8, 100)
+    assert X.merge(np.zeros(100), t, [[] for _ in t]) is None
+    assert X.merge(np.zeros(100), t, [[cand("tracer", 12)] if 30 <= t_ < 60 else [] for t_ in t]) is None       # passed by
+    got = X.merge(np.zeros(100), t, [[cand("tracer", 10 + t_ - 50)] if t_ >= 50 else [] for t_ in t])
+    assert got["onset"] == 50 and got["px"][-1] > 50

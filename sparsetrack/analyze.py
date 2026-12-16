@@ -1725,7 +1725,7 @@ class _GrainReader:
         if p.tipdet_model and (p.tipdet_onset != "off" or p.tipdet_young):
             from . import tipdet  # after centring: its tips are peaks on the tube, not route points to move
             tipdet.read(res, renderer, meta, p)
-        if p.follow == "relay" and str(res.get("status", "")).startswith("emerged"):
+        if p.follow == "relay" and (str(res.get("status", "")).startswith("emerged") or res.get("status") == "no_emergence_by_end"):
             from . import follow
             if Path(p.follow_model or follow.MODEL).exists():
                 maps = None if p.crossings == "off" or prob is None or det is None else \

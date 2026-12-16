@@ -30,6 +30,8 @@ def one(job):
     """One movie's grains: {gid: (times, candidates)} with the constants given."""
     movie, part, parts, const = job
     for k, v in const.items():
+        if k == "EARLY":                       # looks from the movie's start, not from the analysis' onset
+            continue
         setattr(X, k, type(getattr(X, k))(v))
     cache = REPO / MOVIES[movie][0]
     meta = json.loads((cache / "meta.json").read_text())
@@ -42,8 +44,8 @@ def one(job):
     pred, lab = {g["id"]: g for g in P["grains"]}, json.loads((REPO / MOVIES[movie][1]).read_text())
     physical = [g for g in lab["grains"].values() if g.get("exclude_reason") != "not_a_grain"]
     out, kept = {}, []
-    real = X.choose
-    X.choose = lambda t, c, w=None: kept.append((t, c)) or []          # only the candidates are wanted here
+    real = X.merge
+    X.merge = lambda px, t, c, w=None: kept.append((t, c)) and None      # only the candidates are wanted here
     for gid in sorted(S)[part::parts]:
         g, F, Rd = pred[gid], np.asarray(S[gid]["follower"], float), np.asarray(S[gid]["reader"], float)
         if not str(g["status"]).startswith("emerged") or not F.any():
@@ -55,12 +57,12 @@ def one(job):
             q = turned_path(g, t, P)
             return to_length(q, float(Rd[t])) if len(q) >= 2 else None
         kept.clear()
-        X.settle(F, max(int(np.flatnonzero(F > 0)[0]), 8), {"px": Rd, "tips": tips, "line": line},
+        X.settle(F, 8 if const.get("EARLY") else max(int(np.flatnonzero(F > 0)[0]), 8), {"px": Rd, "tips": tips, "line": line},
                  {b - rs: v for b, v in (B.get(gid) or {}).items()}, prob, det, det.scale(), g, D, rs, nb - 1,
                  [o for o in physical if o["id"] != gid])
         if kept:
             out[gid] = kept[0]
-    X.choose = real
+    X.merge = real
     return movie, out
 
 
@@ -76,19 +78,8 @@ def build(name: str, const: dict) -> None:
 
 
 def story(F: np.ndarray, times, cands, w: dict) -> np.ndarray:
-    from sparsetrack.tiptraj import _isotonic
-    w = {**X.W, **w}
-    s = X.choose(times, cands, w)
-    if not s:
-        return F
-    n = np.arange(len(F))
-    m = n >= s[0][0]
-    new = F.copy()
-    new[m] = np.interp(n[m], [t for t, _ in s], [c["L"] for _, c in s])
-    new[m] = _isotonic(new[m])
-    out = np.where((np.abs(new - F) > w["apart"]) & X.in_trouble(times, cands, len(F), w), new, F)
-    out[m] = _isotonic(out[m])
-    return out
+    got = X.merge(F, np.asarray(times), cands, w)
+    return F if got is None else got["px"]
 
 
 _T: dict = {}

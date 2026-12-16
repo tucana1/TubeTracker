@@ -30,8 +30,9 @@ K, RAY = 48, 14.0                       # directions; px looked ahead along each
 FAN, TURN, MAX_TURN = 40.0, 0.35, 12.0  # degrees either side of the heading, the cost of a radian, degrees a px at most
 STOP, GAP, OVER_GAP = 0.45, 10.0, 30.0  # evidence ahead below which it stops; px bridged straight on; ... over a grain
 REACH_GRAIN = 12                        # px ahead a grain is looked for where the map ends (0: only under the walk)
-HALF = 330                              # px round the grain
-STRIDE = 3                              # time steps between two looks
+HALF = 450                              # px round the grain
+STRIDE = 1                              # time steps between two looks
+UNSEEN = 10                             # a tube seen before the analysis' onset: at most this many time steps not seen
 RIM = 0.45                              # the map's evidence outwards from the rim for a start
 W = {"base": 0.15, "follower": 0.10, "cap": 1.0, "vmax": 5.0, "slack": 6.0, "jump": 0.5, "switch": 0.15, "on": 0.5,
      "apart": 10.0, "start": 40.0, "seen": 0.3, "lies": 0.6, "span": 15.0}
@@ -46,8 +47,9 @@ class Map:
     DX, DY = _S[None, :] * np.cos(THETA)[:, None], _S[None, :] * np.sin(THETA)[:, None]
     PAD = int(math.ceil(RAY)) + 2
 
-    def __init__(self, full: np.ndarray, c, half: int = HALF):
+    def __init__(self, full: np.ndarray, c, half: int | None = None):
         h, w = full.shape
+        half = HALF if half is None else half
         x0, y0 = max(int(c[0]) - half, 0), max(int(c[1]) - half, 0)
         self.org = np.array([x0, y0], float)
         self.P = np.asarray(full[y0:min(int(c[1]) + half, h), x0:min(int(c[0]) + half, w)], np.float32) / 250.0
@@ -212,15 +214,48 @@ def in_trouble(times: np.ndarray, cands: list[list[dict]], n: int, w: dict | Non
     return np.array([ok[np.abs(t - i) <= w["span"]].mean() < 0.5 if (np.abs(t - i) <= w["span"]).any() else ok[-1] < 0.5 for i in range(n)])
 
 
+def merge(px: np.ndarray, times: np.ndarray, cands: list[list[dict]], w: dict | None = None) -> dict | None:
+    """The follower's lengths ``px`` (by time, 0 before the analysis' onset) with the story through all candidates put in
+    where it belongs: {"px", "apart": (n,) bool, where the story stands, "onset": the onset if it is earlier now, else
+    None, "story"}; None where nothing changes. After the onset the story stands where the follower is in trouble and
+    the two are more than ``apart`` px apart. Before it, where the tube was seen leaving its grain without a break of
+    more than UNSEEN time steps up to the onset: a tube that was out and not read."""
+    from .tiptraj import _isotonic
+    w = {**W, **(w or {})}
+    story = choose(times, cands, w)
+    if not story:
+        return None
+    n, on = np.arange(len(px)), np.flatnonzero(px > 0)
+    first = int(on[0]) if len(on) else len(px)
+    k = next((i for i, (t, _) in enumerate(story) if t >= first), len(story))      # the story's part before the onset
+    begin, last = k, first
+    while begin > 0 and last - story[begin - 1][0] <= UNSEEN:
+        begin -= 1
+        last = story[begin][0]
+    story = story[begin:]
+    if not story:
+        return None
+    m = n >= story[0][0]
+    new = np.asarray(px, float).copy()
+    new[m] = np.interp(n[m], [t for t, _ in story], [c["L"] for _, c in story])
+    new[m] = _isotonic(new[m])
+    early = m & (n < first)
+    apart = early | ((np.abs(new - px) > w["apart"]) & in_trouble(times, cands, len(px), w))
+    if not apart.any():
+        return None
+    out = np.where(apart, new, px)
+    out[m] = _isotonic(out[m])
+    return {"px": out, "apart": apart, "onset": int(np.flatnonzero(early)[0]) if early.any() else None, "story": story}
+
+
 def settle(px: np.ndarray, start: int, reader: dict, follower: dict, prob, det, det_scale: float, g: dict, drift: np.ndarray,
            rs: int, end: int, others: list[dict], w: dict | None = None) -> dict | None:
     """The follower's reading against the reader's and the tracer's. ``px``: its lengths by time from ``rs`` on, made
-    never to shrink; ``start``: where it starts. ``reader``: {"px", "tips" (grain's frame), "line"(t) -> its drawn tube
+    never to shrink; ``start``: the first time to look at (before the onset: is the tube out already?). ``reader``: {"px", "tips" (grain's frame), "line"(t) -> its drawn tube
     in the grain's frame or None}; ``follower``: {time: body} in the grain's frame. ``prob``: the tube maps' renderer,
     ``det``: the tip maps. Returns None where the story agrees with the follower, else {"px": the lengths, "tips":
-    {time: end}, "routes": {time: line}, "from": the first time that differs}."""
-    from .tiptraj import _isotonic
-    w = {**W, **(w or {})}
+    {time: end}, "routes": {time: line}, "from": the first time that differs, "apart": where, "onset": the onset if it
+    is earlier now, else None}."""
     r = float(g.get("r") or 12.0)
     h, wd = prob.bins.shape[1:]
     discs = np.zeros((h, wd), np.uint8)
@@ -259,21 +294,12 @@ def settle(px: np.ndarray, start: int, reader: dict, follower: dict, prob, det, 
                 cs.append({"src": "tracer", "L": L, "end": p[-1] - drift[b], "tip": tip(b, p[-1]), "on": 1.0, "line": p - drift[b]})
         times.append(t)
         cands.append(cs)
-    story = choose(np.array(times), cands, w)
-    if not story:
+    got = merge(px, np.array(times), cands, w)
+    if got is None:
         return None
-    n = np.arange(len(px))
-    new = np.asarray(px, float).copy()
-    m = n >= story[0][0]
-    new[m] = np.interp(n[m], [t for t, _ in story], [c["L"] for _, c in story])
-    new[m] = _isotonic(new[m])
-    apart = (np.abs(new - px) > w["apart"]) & in_trouble(np.array(times), cands, len(px), w)
-    if not apart.any():
-        return None
-    out = np.where(apart, new, px)
-    out[m] = _isotonic(out[m])
     tips, routes = {}, {}
-    for t, c in story:
-        if apart[min(t, len(px) - 1)] and c["line"] is not None and len(c["line"]) >= 2:
+    for t, c in got["story"]:
+        if got["apart"][min(t, len(px) - 1)] and c["line"] is not None and len(c["line"]) >= 2:
             tips[t], routes[t] = np.asarray(c["end"], float), np.asarray(c["line"], np.float32)
-    return {"px": out, "tips": tips, "routes": routes, "from": int(np.flatnonzero(apart)[0]), "apart": apart}
+    return {"px": got["px"], "tips": tips, "routes": routes, "from": int(np.flatnonzero(got["apart"])[0]), "apart": got["apart"],
+            "onset": got["onset"]}

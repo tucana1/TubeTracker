@@ -255,8 +255,11 @@ def relay_reading(res: dict, renderer, meta: dict, p=None, net=None, cancel=None
     from .routes import cut, keep_once
     from .tiptraj import _isotonic, drift_per_bin
     px = np.asarray((res.get("length") or {}).get("px") or [], float)
-    if not str(res.get("status", "")).startswith("emerged") or not len(px) or len(res.get("path") or []) < 2:
+    unread = res.get("status") == "no_emergence_by_end" and maps is not None      # was a tube seen all the same?
+    if not len(px) or not (unread or str(res.get("status", "")).startswith("emerged") and len(res.get("path") or []) >= 2):
         return res
+    if unread:
+        px = np.zeros(len(px))
     frames = res["length"]["frames"]
     fpb, nb = int(meta["frames_per_bin"]), int(meta["n_bins"])
     rs = int(frames[0]) // fpb
@@ -277,7 +280,12 @@ def relay_reading(res: dict, renderer, meta: dict, p=None, net=None, cancel=None
         q = own(t)
         return None if q is None or len(q) < 2 else (q + drift[b], float(px[t]))
     rtips = np.asarray((res.get("tip") or {}).get("xy") or np.full((len(px), 2), np.nan), float)
+    if len(rtips) != len(px):
+        rtips = np.full((len(px), 2), np.nan)
     L, tips, flags = px.copy(), [list(t) for t in (res.get("tip") or {}).get("xy") or []], []
+    if len(tips) != len(px):
+        tips = [[round(float(res["x"]), 2), round(float(res["y"]), 2)] for _ in px] if unread else tips
+    seen = None
     per_bin, bodies = [None] * len(px), {}
     big = np.flatnonzero(px >= START_PX)
     F = Follower(renderer, meta, net) if len(big) else None
@@ -300,25 +308,36 @@ def relay_reading(res: dict, renderer, meta: dict, p=None, net=None, cancel=None
             if len(L) > t0 + 1:   # a tube does not shrink: the nearest curve that never does (as the tip reader's lengths)
                 L[t0 + 1:] = np.maximum(_isotonic(L[t0 + 1:]), L[t0])
             flags.append(f"follower:relay_from:{frames[t0]}")
-    if maps is not None and len(rtips) == len(px) and L.any():
+    if maps is not None:
         from . import crossing
-        s = crossing.settle(L, max(int(np.flatnonzero(L > 0)[0]), 8), {"px": px, "tips": rtips, "line": own}, bodies, maps["prob"],
+        s = crossing.settle(L, 8, {"px": px, "tips": rtips, "line": own}, bodies, maps["prob"],
                             maps["det"], maps["det_scale"], {"x": res["x"], "y": res["y"], "r": res.get("r")}, drift, rs, end + 1, maps["others"])
         if s is not None:
             L = s["px"]
             at = sorted(s["tips"])
             for t in np.flatnonzero(s["apart"]) if at else ():
                 k = at[min(int(np.searchsorted(at, t)), len(at) - 1)]
-                tips[t] = [round(float(v), 2) for v in s["tips"][k]]
+                if t < len(tips):
+                    tips[t] = [round(float(v), 2) for v in s["tips"][k]]
                 per_bin[t] = s["routes"][k]
-            flags.append(f"settled_at_crossing:{frames[s['from']]}")
+            seen = s["onset"] if at else None
+            if seen is not None:
+                flags.append(f"seen_before_onset:{res.get('onset_frame') if not unread else 'unread'}")
+            if bool((s["apart"] & (np.arange(len(px)) >= (int(np.flatnonzero(px)[0]) if px.any() else 0))).any()) and not unread:
+                flags.append(f"settled_at_crossing:{frames[max(s['from'], int(np.flatnonzero(px)[0]))]}")
     if not flags:
         return res
     out = dict(res)
     out["length"] = {"frames": frames, "px": [round(float(v), 2) for v in L]}
     out["final_length_px"] = round(float(L[-1]), 2)
     if tips:
-        out["tip"] = {"frames": res["tip"]["frames"], "xy": tips}
+        out["tip"] = {"frames": (res.get("tip") or {}).get("frames") or frames, "xy": tips}
+    if seen is not None:                       # out before it was read: the onset goes back to when it was first seen
+        out["onset_frame"], out["onset_interval"] = int(frames[seen]), [int(frames[seen - 1]) if seen else None, int(frames[seen])]
+        if unread:
+            line = np.asarray(per_bin[max(i for i, q in enumerate(per_bin) if q is not None)], float)
+            out["status"], out["path"] = "emerged_within", [[round(float(x), 2), round(float(y), 2)] for x, y in line]
+            out["exit_xy"] = out["path"][0]
     by_bin = keep_once(per_bin, res.get("path_by_bin"))
     if by_bin:
         out["path_by_bin"] = by_bin

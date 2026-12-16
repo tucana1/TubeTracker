@@ -81,6 +81,7 @@ PHRASES = {
     "reader": "read from the tube model", "shared_change_split": "shares growth with a neighbour",
     "drift_rejected": "not followed", "onset_at_focus_change": "onset at focus change",
     "onset_moved_to_front": "onset moved back", "onset_from_front": "onset from later growth",
+    "seen_before_onset": "onset moved to when the tube was seen",
     "contact_censored": "reaches another grain", "no_grain": "no grain outline", "front_too_short": "too short for a tube",
     "degenerate_path": "no tube path found", "tube_map_without_onset": "growth but no onset",
     "second_attached_component": "a second growth touches it", "path_by_growth": "path chosen by growth",
@@ -106,6 +107,7 @@ FLAG_DETAIL = {
     "shared_change_split": "Its growth runs into a neighbour's; what grew was split between them.",
     "drift_rejected": "The grain moved in a way that could not be followed; it was read at its first place.",
     "onset_at_focus_change": "The movie's focus changed then: the tube may have come out earlier, unseen.",
+    "seen_before_onset": "The tube was seen leaving the grain before it was first read: the onset was moved back to then.",
     "onset_moved_to_front": "The onset was moved back to when the tube was first seen growing.",
     "onset_from_front": "No clear stub showed at first: the onset was read back from where the tube was later seen "
                         "growing.",
@@ -383,7 +385,7 @@ class RunData:
                                            f"reading of this tube ({100 * s['conf']:.0f}% confidence).", s["unsure"])
         if has("onset_at_focus_change"):
             add("focus", "onset at focus change", FLAG_DETAIL["onset_at_focus_change"], onset_bin)
-        for f in has("onset_moved_to_front", "onset_from_front", "settled_from_bin"):
+        for f in has("seen_before_onset", "onset_moved_to_front", "onset_from_front", "settled_from_bin"):
             add("onset", flag_phrase(f), FLAG_DETAIL[f.partition(":")[0]], onset_bin)
         for f in has("touches:", "shared_change_split", "contact_censored"):
             add("contact", flag_phrase(f), FLAG_DETAIL[f.partition(":")[0]], last)
