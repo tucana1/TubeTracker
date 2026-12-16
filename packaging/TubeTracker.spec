@@ -27,9 +27,24 @@ leave_out = ["tubetracker.gui", "laptrack", "pandas", "sklearn", "torchvision", 
              "jupyter", "notebook", "pytest", "sympy.testing", "PyQt5", "PySide2", "PyQt6", "PySide6", "tensorboard"]
 
 
+RUNTIME = ("msvcp140", "vcruntime140", "concrt140", "vcomp140")
+
+
+def one_runtime(binaries):
+    """Windows: every package brings its own copy of Microsoft's C++ runtime, and the first one loaded serves all.
+    wxPython's is years old, and torch does not start on it: only the build machine's current one goes in."""
+    if sys.platform != "win32":
+        return binaries
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    kept = [b for b in binaries if not Path(b[0]).name.lower().startswith(RUNTIME)]
+    return kept + [(f.name, str(f), "BINARY") for name in RUNTIME for f in system.glob(name + "*.dll")]
+
+
 def analysis(script):
-    return Analysis([str(HERE / script)], pathex=[str(ROOT), str(HERE)], datas=datas, hiddenimports=hidden,
+    a = Analysis([str(HERE / script)], pathex=[str(ROOT), str(HERE)], datas=datas, hiddenimports=hidden,
                     excludes=leave_out, noarchive=False)
+    a.binaries = one_runtime(a.binaries)
+    return a
 
 
 window, worker = analysis("app_entry.py"), analysis("worker_entry.py")

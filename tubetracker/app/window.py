@@ -1124,7 +1124,7 @@ class MainFrame(wx.Frame):
         self.Update()
         src = wx.ClientDC(self.root)
         w, h = self.root.GetClientSize()
-        bmp = wx.Bitmap(w, h)
+        bmp = wx.Bitmap(w, h, 24)  # no transparency: on Windows plain text would come out see-through
         mem = wx.MemoryDC(bmp)
         mem.Blit(0, 0, w, h, src, 0, 0)
         mem.SelectObject(wx.NullBitmap)
