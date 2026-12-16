@@ -358,7 +358,28 @@ def measure(body: np.ndarray) -> float:
     return float(arc(smooth(tiptraj._resample(body, 2.0)[0], 7))[-1])
 
 
-def step(net, mv: Movie3, b: int, body: np.ndarray, L: float, thr: float, reach: float) -> tuple[np.ndarray, float, float]:
+NEAR, LEAP = 10.0, 8.0   # px: two tubes' ends this near are one end; a move longer than this is a leap, not growth
+STRAIGHT = 0.0       # --straight: how much a tip that needs a sharp turn is discounted (0: not at all)
+
+
+def onward(old: np.ndarray, size: int, k: float, tail: float = 24.0, full: float = 20.0) -> np.ndarray:
+    """What the tip map is multiplied by: exp(-k (1 - cos turn)), the turn between the way the body's last ``tail`` px
+    run and the way from its end to each pixel; nothing near the end, in full from ``full`` px on. Tubes bend, but
+    they do not turn round within a few px: a strong tip there is the end of a tube this one crosses."""
+    a = arc(old)
+    i = int(np.searchsorted(a, max(a[-1] - tail, 0.0)))
+    u = old[-1] - old[min(i, len(old) - 2)]
+    n = float(np.hypot(*u))
+    if n < 4.0:
+        return np.ones((size, size), np.float32)
+    jj, ii = np.meshgrid(np.arange(size) - old[-1][0], np.arange(size) - old[-1][1])
+    d = np.hypot(jj, ii)
+    cos = (jj * u[0] + ii * u[1]) / (n * np.maximum(d, 1e-6))
+    return np.exp(-k * (1.0 - cos) * np.clip(d / full, 0.0, 1.0)).astype(np.float32)
+
+
+def step(net, mv: Movie3, b: int, body: np.ndarray, L: float, thr: float, reach: float,
+         taken=None) -> tuple[np.ndarray, float, float]:
     """The tube at bin ``b`` given its earlier body (reference coordinates, already moved with the grain) of length
     ``L``: (body, length, the answer's strength). The last REFIT px of the body are found again on the network's
     body map (from a point on the old body to the answered end), so the body follows a tube that swings; a tube
@@ -372,6 +393,11 @@ def step(net, mv: Movie3, b: int, body: np.ndarray, L: float, thr: float, reach:
     hm, bd = answer(net, mv.inputs3(b, cx, cy, EXT), old)
     jj, ii = np.meshgrid(np.arange(S), np.arange(S))
     hm = np.where(np.hypot(jj - old[-1][0], ii - old[-1][1]) <= reach, hm, 0.0)
+    for p in (taken if taken is not None else ()):           # the ends of other tubes: not to be leapt onto (own.py)
+        hm = np.where((np.hypot(jj - (p[0] - x0), ii - (p[1] - y0)) <= NEAR) & (np.hypot(jj - old[-1][0], ii - old[-1][1]) > LEAP),
+                      0.0, hm)
+    if STRAIGHT > 0:
+        hm = hm * onward(old, hm.shape[0], STRAIGHT)
     y, x = np.unravel_index(int(np.argmax(hm)), hm.shape)
     v = float(hm[y, x])
     if v < thr:
@@ -397,7 +423,7 @@ def step(net, mv: Movie3, b: int, body: np.ndarray, L: float, thr: float, reach:
 
 
 def follow(net, mv: Movie3, gid: str, b1: int, path: np.ndarray, L: float, b2: int, stride: int, thr: float,
-           widen: float = 0.0, off: np.ndarray | None = None, keep: dict | None = None, relay=None):
+           widen: float = 0.0, off: np.ndarray | None = None, keep: dict | None = None, relay=None, taken=None):
     """From a trace at b1 to bin b2: [(bin, length, tip, strength)] at every step, and the body at b2. ``widen``: px
     added to the reach for every bin since the tube last grew (a tip that was hidden at a crossing comes out
     further on), to 90 px in all."""
@@ -409,10 +435,14 @@ def follow(net, mv: Movie3, gid: str, b1: int, path: np.ndarray, L: float, b2: i
         body = body + off[nb_] - off[b]
         if relay is not None:                       # another reading of this tube that has got further: carry on from it
             alt = relay(nb_)
+            if alt is not None and taken is not None and np.hypot(*(np.asarray(alt[0])[-1] - body[-1])) > LEAP and any(
+                    np.hypot(*(np.asarray(alt[0])[-1] - p)) <= NEAR for p in taken(nb_)):
+                alt = None                          # the reader has leapt onto another tube's end
             if alt is not None and alt[1] > L + max(5.0, 0.1 * alt[1]):
                 body, L, grew = np.asarray(alt[0], float), float(alt[1]), nb_
         L0 = L
-        body, L, v = step(net, mv, nb_, body, L, thr, min(10.0 * (nb_ - b) + 12.0 + widen * (b - grew), 90.0))
+        body, L, v = step(net, mv, nb_, body, L, thr, min(10.0 * (nb_ - b) + 12.0 + widen * (b - grew), 90.0),
+                          taken(nb_) if taken is not None else None)
         if L > L0 + 0.5:
             grew = nb_
         b = nb_
@@ -521,7 +551,7 @@ def auto(movie: str, name: str, stride: int, thr: float, widen: float, start_px:
                 f"the follower from the reader's young tube {int((np.abs(A[sel, 2]) <= tol[sel]).sum())}, the longer of the two "
                 f"{int((np.abs(A[sel, 3]) <= tol[sel]).sum())}, either {int(((np.abs(A[sel, 1]) <= tol[sel]) | (np.abs(A[sel, 2]) <= tol[sel])).sum())}"
                 f" | median error: reader {np.median(A[sel, 1]):+.0f}, follower {np.median(A[sel, 2]):+.0f} px", flush=True)
-    tag = f"auto_{movie}_{name}_s{stride}" + ("_relay" if relay else "") + ("" if SNAP == "window" else f"_{SNAP}") + (f"_tta{TTA}" if TTA > 1 else "")
+    tag = f"auto_{movie}_{name}_s{stride}" + ("_relay" if relay else "") + ("" if SNAP == "window" else f"_{SNAP}") + (f"_tta{TTA}" if TTA > 1 else "") + (f"_st{STRAIGHT:g}" if STRAIGHT else "")
     (OUT / f"{tag}.json").write_text(json.dumps(series))
     import pickle
     (OUT / f"{tag}.bodies.pkl").write_bytes(pickle.dumps(bodies))   # a guide for the reader
@@ -546,9 +576,10 @@ if __name__ == "__main__":
     ap.add_argument("--snap", default="window", choices=("window", "across"), help="run, auto: the anchor's rule")
     ap.add_argument("--relay", action="store_true", help="auto: carry on from the reader's tube wherever it has got further")
     ap.add_argument("--paint", type=float, default=0.0, help="training: the share of painted long tubes (paint.py)")
+    ap.add_argument("--straight", type=float, default=0.0, help="run, auto: a tip that needs a sharp turn counts for less")
     ap.add_argument("--tta", type=int, default=1, choices=(1, 2, 4, 8), help="run, auto: mirrored and turned views averaged")
     a = ap.parse_args()
-    globals()["SNAP"], globals()["TTA"] = a.snap, a.tta
+    globals()["SNAP"], globals()["TTA"], globals()["STRAIGHT"] = a.snap, a.tta, a.straight
     if a.cmd == "build":
         for m in a.movies:
             build(m)

@@ -313,3 +313,52 @@ def relay_reading(res: dict, renderer, meta: dict, p=None, net=None, cancel=None
         out["path_by_bin"] = by_bin
     out["flags"] = list(res.get("flags", [])) + [f"follower:relay_from:{frames[t0]}"]
     return out
+
+
+# ---------------------------------------------------------------------------- one tip, one tube
+NEAR, LEAP, STAY = 10.0, 8.0, 10   # px: two tubes' ends this near are one end; a longer move than this within two bins is
+                                   # a leap, not growth; bins they share it for
+
+
+def shared_tips(grains: list[dict], meta: dict) -> dict[str, tuple[int, str]]:
+    """{grain: (bin, other grain)}: readings that leapt onto a tip another tube was already on, and when.
+
+    Every grain is read by itself, so in a crowded field two readings can end on one tip, and one of them is wrong. The
+    one whose tip it is was growing there; the other came by a leap (16-170 px on the labelled movies). Held out (bench
+    v12), the last length of the grains this picks was wrong 8 times of 10 (others 27 of 78), by 26% at the median
+    (others 4%); by the model's own confidence they came up to 24th in their check list. Giving the tip back and
+    following them again does not help: they stay where they were (prototypes/follow_tube/own.py)."""
+    from .tiptraj import drift_per_bin
+    nb, fpb = int(meta["n_bins"]), int(meta["frames_per_bin"])
+    ends = {}
+    for res in grains:
+        px = np.asarray((res.get("length") or {}).get("px") or [], float)
+        xy = np.asarray((res.get("tip") or {}).get("xy") or [], float)
+        if not str(res.get("status", "")).startswith("emerged") or len(px) < 2 or len(xy) != len(px):
+            continue
+        b0 = int(res["length"]["frames"][0]) // fpb
+        at = np.arange(len(px)) + b0
+        until = res.get("observed_until_frame")
+        on = (px >= START_PX) & np.isfinite(xy[:, 0]) & (at <= (nb if until is None else int(until) // fpb))
+        E = np.full((nb + 1, 2), np.nan)
+        E[at[on]] = xy[on] + drift_per_bin(res, b0, nb + 1)[at[on]]
+        ends[res["id"]] = E
+    out: dict[str, tuple[int, str]] = {}
+    ids = sorted(ends)
+    for i, a in enumerate(ids):
+        for b in ids[i + 1:]:
+            near = np.flatnonzero(np.hypot(*(ends[a] - ends[b]).T) <= NEAR)
+            if len(near) < STAY:
+                continue
+            k = int(near[0])
+
+            def leap(E):                                 # the longest move within two bins, up to where they met
+                m = [float(np.hypot(*(E[t] - E[t - 2]))) for t in range(max(k - 2, 2), k + 1)]
+                return max([v for v in m if np.isfinite(v)], default=0.0)
+            la, lb = leap(ends[a]), leap(ends[b])
+            if max(la, lb) <= LEAP:
+                continue
+            g, o = (a, b) if la > lb else (b, a)
+            if g not in out or k < out[g][0]:
+                out[g] = (k, o)
+    return out

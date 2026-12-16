@@ -1724,7 +1724,7 @@ class _GrainReader:
         if p.follow == "relay" and str(res.get("status", "")).startswith("emerged"):
             from . import follow
             if Path(p.follow_model or follow.MODEL).exists():
-                res = follow.relay_reading(res, renderer, meta, p, follow.load(p.follow_model or follow.MODEL, "cpu"))
+                res = follow.relay_reading(res, renderer, meta, p, follow.load(p.follow_model or follow.MODEL))
         if prob is not None:
             from . import learned
             learned.drawn_check(res, prob, meta, p)
@@ -1832,6 +1832,10 @@ def analyze(cache_dir: str | Path, out_dir: str | Path, grains_path: str | Path 
         of = res.get("onset_frame")
         if of is not None and any(abs(of // fpb - f["bin"]) <= 3 for f in focus):
             res["flags"].append("onset_at_focus_change")
+    if p.follow == "relay":  # two readings on one tip: the one that leapt there is flagged
+        from . import follow
+        for gid, (b, owner) in follow.shared_tips(results, meta).items():
+            next(r for r in results if r["id"] == gid)["flags"].append(f"tip_of:{owner}:{b * fpb + fpb // 2}")
     not_grains: set[str] = set()
     if p.census_check:  # likely not grains: flagged, and left out of the population statistics below
         from . import census_check

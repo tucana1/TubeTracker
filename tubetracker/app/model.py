@@ -36,7 +36,7 @@ STALL_BINS = 15       # a tube that has not grown for this many bins before the 
 STALL_MIN_PX = 8.0    # ...if it is at least this long
 GROWTH_EPS = 0.25     # px per bin: less than this is standing still (as review.trace_confidence counts it)
 # the order a grain's reasons are listed in (the first one sets the time the check list shows it at)
-REASON_ORDER = ("lost", "no_grain", "drawn", "unsure", "focus", "onset", "contact", "unfollowed", "coverage", "path",
+REASON_ORDER = ("lost", "tip_of", "no_grain", "drawn", "unsure", "focus", "onset", "contact", "unfollowed", "coverage", "path",
                 "short")
 
 
@@ -85,7 +85,7 @@ PHRASES = {
     "degenerate_path": "no tube path found", "tube_map_without_onset": "growth but no onset",
     "second_attached_component": "a second growth touches it", "path_by_growth": "path chosen by growth",
     "flood_found_no_tube": "no tube found", "route_given": "path given", "grain_lost_after": "lost partway",
-    "settled_from_bin": "settling at start", "touches": "touches {}", "rotates": "turns {}",
+    "settled_from_bin": "settling at start", "touches": "touches {}", "tip_of": "on the tip of {}", "rotates": "turns {}",
     "tip_continued": "tip followed on {}", "onset_lookback": "onset moved back {} steps",
 }
 
@@ -100,6 +100,8 @@ def flag_phrase(flag: str) -> str:
 
 
 FLAG_DETAIL = {
+    "tip_of": "The reading jumped onto the end of another grain's tube: from then on it is most likely that tube, not "
+              "this grain's.",
     "reader": "Its surroundings are crowded or noisy, so it was read with the tube model's help.",
     "shared_change_split": "Its growth runs into a neighbour's; what grew was split between them.",
     "drift_rejected": "The grain moved in a way that could not be followed; it was read at its first place.",
@@ -184,6 +186,10 @@ class RunData:
     def set_units(self, setup: dict) -> None:
         self.setup = setup
         self.units = Units.from_setup(setup, self.folder.n_frames())
+        if not any(f.startswith("tip_of:") for res in self.model.values() for f in res.get("flags", [])):
+            from sparsetrack.follow import shared_tips      # an analysis from before 0.12.0: looked for now
+            for gid, (b, owner) in shared_tips(list(self.model.values()), self.meta).items():
+                self.model[gid]["flags"] = [*self.model[gid].get("flags", []), f"tip_of:{owner}:{self.frame(b)}"]
         self._static = {gid: self._model_part(res) for gid, res in self.model.items()}
 
     # ---- the model's readings (fixed) -------------------------------------------------------
@@ -364,6 +370,9 @@ class RunData:
             add("lost", f"lost at {self.when(self.frame(s['lost']))}", FLAG_DETAIL["grain_lost_after"], s["lost"] - 1)
         if has("no_grain"):
             add("no_grain", "no grain rim", FLAG_DETAIL["no_grain"], self.ref_start)
+        for f in has("tip_of:"):
+            owner, _, fr = f.partition(":")[2].rpartition(":")
+            add("tip_of", f"jumps to {owner}'s tip at {self.when(int(fr))}", FLAG_DETAIL["tip_of"], int(fr) // self.fpb)
         for f in has("drawn_off_tube"):
             fr = int(f.partition(":")[2] or 0)
             add("drawn", f"drawn off the tube at {self.when(fr)}", FLAG_DETAIL["drawn_off_tube"], fr // self.fpb)
@@ -505,10 +514,11 @@ class RunData:
         return sorted(out, key=lambda e: (e["bin"], e["kind"]))
 
     def checks(self, grains: list[dict]) -> list[dict]:
-        """The check list: grains with reasons to look; not yet looked at first, isolated grains first, then the
-        model's least sure first (the order that fixed the most readings soonest, runs/review_triage)."""
+        """The check list: grains with reasons to look; not yet looked at first, isolated grains first, then those that
+        jumped onto another tube's tip (``sparsetrack.follow.shared_tips``: 8 of 10 wrong), then the model's least
+        sure first (the order that fixed the most readings soonest, runs/review_triage)."""
         items = [g for g in grains if g["check"] and not g["excluded"]]
-        key = lambda g: (g["done"], not g["isolated"], g["conf"] is None, g["conf"] if g["conf"] is not None else 1.0,
+        key = lambda g: (g["done"], not g["isolated"], not any(f.startswith("tip_of:") for f in g["flags"]), g["conf"] is None, g["conf"] if g["conf"] is not None else 1.0,
                          g["id"])
         return [{"gid": g["id"], "bin": g["check"][0]["bin"], "reasons": [r["text"] for r in g["check"]],
                  "details": [r["detail"] for r in g["check"]], "conf": g["conf"], "done": g["done"],

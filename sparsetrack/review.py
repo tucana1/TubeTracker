@@ -29,7 +29,7 @@ import numpy as np
 
 from . import routes
 
-REVIEW_HINTS = ("touches:", "shared_change_split", "reader:flood", "drift_rejected", "rotates:", "grain_lost_after",
+REVIEW_HINTS = ("tip_of:", "touches:", "shared_change_split", "reader:flood", "drift_rejected", "rotates:", "grain_lost_after",
                 "onset_at_focus_change")
 CORRECTION_BINS = 20  # a checked length corrects the model's curve over this many bins either side of it
 STALL_PX = 2.0        # the model had stopped growing from the first bin since which it grew at most this much
