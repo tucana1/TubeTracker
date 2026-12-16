@@ -84,7 +84,8 @@ class FrameSource:
                     self._windows[mode] = (bg - 20.0, bg + 12.0)
                 else:
                     lo, hi = np.percentile(np.concatenate([early.ravel(), late.ravel()]), [0.3, 99.8])
-                    self._windows[mode] = (float(lo), float(hi))
+                    bg = float(np.median(early))  # some room above the background: bright tubes are not washed out
+                    self._windows[mode] = (float(lo), float(max(hi, bg + 0.25 * (bg - lo))))
             return self._windows[mode]
 
     def field(self, b: int, mode: str = "n") -> np.ndarray:
