@@ -132,6 +132,10 @@ After either, the tube is followed on from your correction, by itself, to the ne
 grain (or the end of the movie); this takes some seconds and a message says when the later lengths have changed.
 So correct a tube at the earliest time it is wrong, look at the later times after the message, and correct again
 where it is still wrong. <b>None here</b>: there is no tube at this time.</li>
+<li><b>Two tubes</b> (2): the grain has two tubes; 2 again: it has one. Where both of the analysis' two screens for
+a second tube find one, the grain is shown with two (the second in violet) and is among the checks ("two tubes?"):
+Enter confirms it, 2 takes it back. A second tube is not corrected: it is counted, and its start and length are the
+analysis' own.</li>
 <li><b>Grain: Burst</b> (B): the grain burst or is gone by this time, so nothing is measured after it. <b>Not a
 grain</b> (X): debris and the like; press X again to include it. <b>Clump</b> (K): grains stuck together. Both
 leave the grain out of the numbers.</li>
@@ -158,6 +162,11 @@ count until they were lost.</li>
 <li><b>Final length</b>: the tube's length at the end of the movie, or when its grain was lost.</li>
 <li><b>Growth</b>: the length a tube gained between reaching 10% and 90% of its final length, over that time
 (leaving out the slow start and the stop). The movie's growth is the median over its tubes.</li>
+<li><b>Two tubes</b>: germinated grains with a second tube. Counted where both of two independent screens find one
+on a grain that touches no other (on movies of grains with one tube they did so for 1 grain in 293; of grains that had
+two they found about half), or where you said so. Grains where only one screen found a second tube are not counted:
+most are tubes of other grains passing by. The Results table lists them (Tubes: 2?); look at them if two-tube grains
+matter in this movie.</li>
 <li><b>Confidence</b>: how likely the model's length is right at its least sure time, judged from the reading's own
 history (long tubes and tubes still growing are more often right; a reading that stood still for long is
 suspect). It orders the checks; it does not make checking safe to skip.</li>

@@ -48,6 +48,8 @@ def grain_rows(data: RunData, grains: list[dict]) -> tuple[list[str], list[list]
     head += ["final_length_px"] + (["final_length_um"] if u.scaled else [])
     head += ["growth_px_per_frame"] + ([f"growth_{u.rate_unit.replace('µ', 'u').replace('/', '_per_')}"]
                                         if u.timed else [])
+    head += ["tubes", "tubes_source", "second_tube_from_frame"] + (["second_tube_from_min"] if u.timed else [])
+    head += ["second_tube_final_px"] + (["second_tube_final_um"] if u.scaled else [])
     head += ["lost_after_frame"] + (["lost_after_min"] if u.timed else [])
     head += ["model_confidence", "source", "onset_checked", "lengths_checked", "flags"]
     rows = []
@@ -65,6 +67,13 @@ def grain_rows(data: RunData, grains: list[dict]) -> tuple[list[str], list[list]
         grown = g["status"] in EMERGED and not g["excluded"]
         row += [_num(u.px(g["final"])) if grown else ""] + ([_num(u.um(g["final"])) if grown else ""] if u.scaled else [])
         row += [_num(u.px(g["rate"]), 6) if grown else ""] + ([_num(u.rate(g["rate"]), 4) if grown else ""] if u.timed else [])
+        sec = g.get("second") if grown and (g.get("tubes") == 2 or g.get("second_maybe")) else None
+        tubes_from = "" if not grown else "reviewed" if g.get("tubes_by") == "you" else \
+            "model: both screens" if g.get("tubes") == 2 else "model: one screen, not counted" if g.get("second_maybe") else ""
+        start = data.frame(sec["from"]) if sec else None
+        row += [g.get("tubes", 1) if grown else "", tubes_from, "" if start is None else start]
+        row += [_num(u.minutes(start), 1)] if u.timed else []
+        row += [_num(u.px(sec["final"])) if sec else ""] + ([_num(u.um(sec["final"])) if sec else ""] if u.scaled else [])
         row += ["" if lost_frame is None else lost_frame] + ([_num(u.minutes(lost_frame), 1)] if u.timed else [])
         rv = g["review"]
         source = {"model": "model", "partly checked": "partly reviewed", "checked": "reviewed",
@@ -162,6 +171,17 @@ def write_csv(path: Path, head: list, rows: list) -> None:
         w.writerows(rows)
 
 
+def _two_tube_lines(summ: dict) -> list[str]:
+    two, maybe = summ.get("two_tubes", 0), summ.get("two_tubes_maybe", 0)
+    if not (two or maybe):
+        return []
+    out = f"Two tubes from one grain: {two} of {summ['germinated']} germinated grains (both of the analysis' screens, or as checked)."
+    if maybe:
+        out += (f" {maybe} more have a possible second tube found by one screen only: not counted; most such are tubes of "
+                f"other grains passing by. grains.csv: tubes_source.")
+    return [out]
+
+
 def _range_lines(data: RunData, summ: dict) -> list[str]:
     words, u = data.range_words(summ), data.units
     if not words:
@@ -200,7 +220,7 @@ def export_movie(data: RunData, log=lambda *a: None) -> dict:
                if u.zoom != 1.0 else []),
              f"Analysis: {data.pred.get('method', '')}", "", summ["line"],
              f"{summ['reviewed']} of {summ['grains']} grains checked or corrected by a person; the rest are the "
-             f"model's readings.", *_range_lines(data, summ), "", "Files: grains.csv (per grain), growth.csv (length at every time), "
+             f"model's readings.", *_range_lines(data, summ), *_two_tube_lines(summ), "", "Files: grains.csv (per grain), growth.csv (length at every time), "
              "germination.png, growth_curves.png; the model's own tables are in ../analysis/."]
     (out / "summary.txt").write_text("\n".join(lines) + "\n")
     files.append(out / "summary.txt")
@@ -253,6 +273,7 @@ def compare_row(folder: RunFolder) -> dict:
         "median_final": None if sm["median_final"] is None else u.length(sm["median_final"]),
         "ranges": {q: tuple(f(v) for v in sm["ranges"][q]) for q, f in (("t50", u.time), ("rate", u.rate), ("final", u.length))
                    if q in sm["ranges"]},
+        "two_tubes": sm.get("two_tubes", 0), "two_tubes_maybe": sm.get("two_tubes_maybe", 0),
         "lost": sm["lost"], "checked": sm["reviewed"], "all": sm["grains"],
         "rates": [u.rate(g["rate"]) for g in counted if g["status"] in EMERGED and g["rate"]],
         "curve": {"t": [u.time(d.frame(b)) for b in range(d.n_bins)], "y": list(pop["certain"])},
@@ -270,12 +291,13 @@ def export_summary(folders: list[RunFolder], out: Path, rows: list[dict] | None 
     out.mkdir(parents=True, exist_ok=True)
     head = ["movie", "sample_id", "genotype", "replicate", "grains_counted", "germinated_share", "t50", "time_unit",
             "median_growth", "growth_unit", "median_final_length", "length_unit", "lost_partway", "grains_checked",
-            "grains_total", "t50_low", "t50_high", "growth_low", "growth_high", "final_length_low", "final_length_high"]
+            "grains_total", "t50_low", "t50_high", "growth_low", "growth_high", "final_length_low", "final_length_high", "two_tubes", "two_tubes_one_screen_only"]
     write_csv(out / "summary.csv", head, [
         [r["name"], r["sample_id"], r["genotype"], r["replicate"], r["grains"], _num(r["germinated"], 3), _num(r["t50"], 1),
          r["time_unit"], _num(r["median_rate"], 4), r["rate_unit"], _num(r["median_final"], 2), r["length_unit"],
          r["lost"], r["checked"], r["all"],
-         *(_num(v, nd) for q, nd in (("t50", 1), ("rate", 4), ("final", 2)) for v in (r.get("ranges") or {}).get(q, (None, None)))]
+         *(_num(v, nd) for q, nd in (("t50", 1), ("rate", 4), ("final", 2)) for v in (r.get("ranges") or {}).get(q, (None, None))),
+         r.get("two_tubes", 0), r.get("two_tubes_maybe", 0)]
         for r in rows])
     comparison_figure(rows, out / "summary.png")
     return {"folder": str(out), "files": [str(out / "summary.csv"), str(out / "summary.png")]}

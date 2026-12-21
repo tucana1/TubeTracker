@@ -68,6 +68,18 @@ def project(route, pt) -> tuple[float, float]:
     return best
 
 
+def second_at(g: dict, b: int) -> list:
+    """A grain's second tube at bin ``b`` (reference coordinates), where the analysis found one: the route kept at or
+    next after ``b``, cut to that tube's length then."""
+    s = g.get("second")
+    if not s or not s["routes"]["bins"] or not 0 <= b < len(s["L"]) or s["L"][b] < MIN_TUBE_PX:
+        return []
+    bins = s["routes"]["bins"]
+    k = next((i for i, v in enumerate(bins) if v >= b), len(bins) - 1)
+    dx, dy = drift_at(g, b)
+    return [[x + dx, y + dy] for x, y in to_length(s["routes"]["xy"][k], float(s["L"][b]))]
+
+
 def drift_at(g: dict, b: int) -> tuple[float, float]:
     d = g.get("drift")
     if not d:

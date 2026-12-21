@@ -241,8 +241,8 @@ class GrowthCurve(Drawn):
         self.ctl = ctl
         self.SetMinSize((200, 104))
         self.SetToolTip("The tube's length over time: pink as shown, dashed grey the model's before your corrections, "
-                        "white dots the lengths you gave, green dashed the onset, blue the time shown. Click to go to "
-                        "a time.")
+                        "white dots the lengths you gave, green dashed the onset, blue the time shown, violet a second "
+                        "tube. Click to go to a time.")
         self.Bind(wx.EVT_LEFT_DOWN, self.on_click)
 
     def draw(self, gc, w, h):
@@ -252,7 +252,8 @@ class GrowthCurve(Drawn):
             return
         nb, u = ctl.data.n_bins, ctl.data.units
         l, r, t, b_ = self.PAD
-        ymax = max(8.0, max(g["L"]), max(g.get("Lm") or [0.0])) * 1.1
+        other = (g.get("second") or {}).get("L") if g.get("tubes") == 2 or g.get("second_maybe") else None   # a second tube
+        ymax = max(8.0, max(g["L"]), max(g.get("Lm") or [0.0]), max(other or [0.0])) * 1.1
         X = lambda b: l + b / max(nb - 1, 1) * (w - l - r)
         Y = lambda px: h - b_ - px / ymax * (h - t - b_)
         scale = u.per_px
@@ -277,6 +278,8 @@ class GrowthCurve(Drawn):
             self.line(gc, X(g["onset"]), t, X(g["onset"]), h - b_, theme.STATE["germinated"], 1.0, dashed=True)
         if g.get("Lm"):
             self.poly(gc, [(X(b), Y(v)) for b, v in enumerate(g["Lm"])], (100, 114, 139), 1.2, dashed=True)
+        if other:
+            self.poly(gc, [(X(b), Y(v)) for b, v in enumerate(other)], theme.TUBE2, 1.6, dashed=g.get("tubes") != 2)
         self.poly(gc, [(X(b), Y(v)) for b, v in enumerate(g["L"])], theme.TUBE, 2.0)
         for tr in g.get("human") or []:
             if tr["state"] in ("full", "partial", "no_tube"):

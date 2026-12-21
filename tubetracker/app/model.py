@@ -36,7 +36,7 @@ STALL_BINS = 15       # a tube that has not grown for this many bins before the 
 STALL_MIN_PX = 8.0    # ...if it is at least this long
 GROWTH_EPS = 0.25     # px per bin: less than this is standing still (as review.trace_confidence counts it)
 # the order a grain's reasons are listed in (the first one sets the time the check list shows it at)
-REASON_ORDER = ("lost", "tip_of", "no_grain", "drawn", "unsure", "focus", "onset", "contact", "unfollowed", "coverage", "path",
+REASON_ORDER = ("lost", "tip_of", "two_tubes", "no_grain", "drawn", "unsure", "focus", "onset", "contact", "unfollowed", "coverage", "path",
                 "short")
 
 
@@ -226,6 +226,12 @@ class RunData:
         if res.get("path"):
             exit_pivot = (self.pred.get("params") or {}).get("rot_pivot") == "exit" and res.get("exit_xy")
             pivot = res["exit_xy"] if exit_pivot else [res["x"], res["y"]]
+        second = None   # a second tube from this grain, where the analysis' two screens found one (sparsetrack/two_tubes.py)
+        st2 = res.get("second_tube") or {}
+        if (st2.get("length") or {}).get("px"):
+            second = {"by": st2.get("by"), "exit_deg": float(st2.get("exit_deg") or 0.0),
+                      "from": int(st2.get("from_frame") or 0) // fpb, "final": float(st2.get("final_px") or 0.0),
+                      "L": by_bin(st2["length"]["px"], res, fpb, nb), "routes": st2.get("routes") or {"bins": [], "xy": []}}
         flags = list(res.get("flags", []))
         cov = res.get("path_coverage")
         if cov is not None and cov < report.COVERAGE_MIN:
@@ -233,7 +239,7 @@ class RunData:
         return {"L": L, "rot": rot if any(abs(a) > 0.05 for a in rot) else None, "drift": drift or None, "bend": bend,
                 "by_bin": own,
                 "status": status, "fv": fv, "conf": conf, "unsure": unsure, "lost": lost, "lost_why": lost_why,
-                "pivot": pivot, "flags": flags, "path": res.get("path") or [],
+                "pivot": pivot, "flags": flags, "path": res.get("path") or [], "second": second,
                 "rate": report.growth_rate([self.frame(b) for b in range(nb)], L) if status in EMERGED else None,
                 "census": self.census.get(res["id"], {})}
 
@@ -351,6 +357,15 @@ class RunData:
                        for q in carried_segments(self.doc, gid)]
             if carried:
                 rec["carried"] = carried
+        # tubes from this grain: what a person said (2 toggles it), else two where both screens found a second one on a
+        # grain on its own; what only one screen found is not counted, but kept to be looked at ("second_maybe")
+        second = s.get("second")
+        said = lab.get("tubes") if self.human(lab.get("tubes")) else None
+        both = bool(second) and second["by"] == "both" and bool(c.get("isolated", True))
+        rec["tubes"] = int(said["n"]) if said else (2 if both else 1)
+        rec["tubes_by"] = "you" if said else "model"
+        rec["second"] = second
+        rec["second_maybe"] = bool(second) and not said and not both
         rec["check"] = self.reasons(rec, s)
         rec["done"] = review["state"] != "model"
         return rec
@@ -374,6 +389,13 @@ class RunData:
         for f in has("tip_of:"):
             owner, _, fr = f.partition(":")[2].rpartition(":")
             add("tip_of", f"jumps to {owner}'s tip at {self.when(int(fr))}", FLAG_DETAIL["tip_of"], int(fr) // self.fpb)
+        sec = rec.get("second")
+        if sec and rec.get("tubes") == 2 and rec.get("tubes_by") == "model":
+            at = next((b for b, v in enumerate(sec["L"]) if v >= min(20.0, 0.8 * sec["final"])), self.n_bins - 2)
+            add("two_tubes", "two tubes?",
+                f"A second tube leaves this grain from {self.when(self.frame(sec['from']))} and is "
+                f"{self.length_words(sec['final'])} long at the end (drawn in violet). Enter confirms; 2 says it has one "
+                f"tube only.", min(at + 5, self.n_bins - 2))
         for f in has("drawn_off_tube"):
             fr = int(f.partition(":")[2] or 0)
             add("drawn", f"drawn off the tube at {self.when(fr)}", FLAG_DETAIL["drawn_off_tube"], fr // self.fpb)
@@ -519,7 +541,8 @@ class RunData:
         jumped onto another tube's tip (``sparsetrack.follow.shared_tips``: 8 of 10 wrong), then the model's least
         sure first (the order that fixed the most readings soonest, runs/review_triage)."""
         items = [g for g in grains if g["check"] and not g["excluded"]]
-        key = lambda g: (g["done"], not g["isolated"], not any(f.startswith("tip_of:") for f in g["flags"]), g["conf"] is None, g["conf"] if g["conf"] is not None else 1.0,
+        key = lambda g: (g["done"], not g["isolated"], not any(f.startswith("tip_of:") for f in g["flags"]),
+                         not any(r["code"] == "two_tubes" for r in g["check"]), g["conf"] is None, g["conf"] if g["conf"] is not None else 1.0,
                          g["id"])
         return [{"gid": g["id"], "bin": g["check"][0]["bin"], "reasons": [r["text"] for r in g["check"]],
                  "details": [r["detail"] for r in g["check"]], "conf": g["conf"], "done": g["done"],
@@ -544,6 +567,10 @@ class RunData:
             parts.append(f"growth {u.rate(rate):.3g} {u.rate_unit}")
         if lost:
             parts.append(f"{lost} lost")
+        two = sum(1 for g in germ if g.get("tubes") == 2)
+        maybe = sum(1 for g in iso if g.get("second_maybe"))
+        if two:
+            parts.append(f"{two} with two tubes")
         live = [g for g in grains if not g["excluded"]]
         apart = sum(1 for g in live if not g["isolated"])
         unread = sum(1 for g in live if g["isolated"] and g["status"] == "unobservable")
@@ -562,7 +589,7 @@ class RunData:
         if rate is not None:
             detail += (" Growth: the median over the tubes of the length each gained between reaching 10% and 90% of "
                        "its final length, over that time.")
-        out = {"n": len(iso), "germinated": len(germ), "share": share, "by_curve": by_curve,
+        out = {"two_tubes": two, "two_tubes_maybe": maybe, "n": len(iso), "germinated": len(germ), "share": share, "by_curve": by_curve,
                 "t50_frame": population.get("t50_frame"),
                 "median_rate": rate, "median_final": float(np.median(finals)) if finals else None, "tubes": len(rates),
                 "lost": lost, "reviewed": sum(1 for g in grains if g["review"]["state"] != "model"),

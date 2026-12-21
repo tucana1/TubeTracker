@@ -20,7 +20,8 @@ datas += [(str(ROOT / "tubetracker" / "app" / "icon.svg"), "tubetracker/app"),
           (str(ROOT / "LICENSE"), "."), (str(HERE / "THIRD_PARTY.txt"), ".")]
 datas += collect_data_files("imageio_ffmpeg", include_py_files=False)
 datas += copy_metadata("imageio_ffmpeg")
-hidden = ["sparsetrack.analyze", "sparsetrack.bench.server", "sparsetrack.census_check", "sparsetrack.cli", "sparsetrack.error_bars", "sparsetrack.crossing",
+hidden = ["sparsetrack.analyze", "sparsetrack.bench.server", "sparsetrack.census_check", "sparsetrack.cli", "sparsetrack.error_bars", "sparsetrack.crossing", "sparsetrack.two_tubes", "sparsetrack.multi_tube",
+          "sparsetrack.rim_tracks",
           "sparsetrack.exitpoint", "sparsetrack.follow", "sparsetrack.learned", "sparsetrack.review",
           "sparsetrack.tiptraj", "tubetracker.app.worker", "tubetracker.app.exports", "wx.svg._nanosvg", "wx._xml"]
 # the old manual pipeline, the training code and what only they (or a notebook) use stay out

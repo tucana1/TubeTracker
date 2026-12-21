@@ -15,6 +15,7 @@ STATE = {  # grain outline by state
 SELECTED = (56, 189, 248)
 CHECK = (251, 191, 36)
 TUBE = (244, 114, 182)
+TUBE2 = (167, 139, 250)   # a grain's second tube
 TIP = (253, 224, 71)
 EXIT = (255, 255, 255)
 DRAW = (34, 211, 238)

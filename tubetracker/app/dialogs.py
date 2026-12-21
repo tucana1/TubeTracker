@@ -160,7 +160,7 @@ KEYS = (("Space", "Play / pause"), ("Left, Right", "Previous / next time (Shift:
         ("N, P", "Next / previous grain to check"), ("], [", "Next / previous grain"), ("C", "Movie, contrast, growth"),
         ("G", "Growth view on / off"), ("F", "Fit the field"), ("Z", "Zoom to the grain"), ("I", "Names on / off"),
         ("Enter", "Confirm the grain"), ("O", "Onset here"), ("Shift-O", "Never germinated"), ("T", "Set the tip"),
-        ("D", "Draw the tube (Enter saves)"), ("B", "Burst or gone here"), ("X", "Not a grain (again: include)"),
+        ("D", "Draw the tube (Enter saves)"), ("2", "Two tubes / one"), ("B", "Burst or gone here"), ("X", "Not a grain (again: include)"),
         ("K", "Clump"), ("U", "Back to the model's answer"), (keys("Cmd-Z"), "Undo"),
         ("Backspace", "Take back a point while drawing"), ("=, -", "Zoom in / out"),
         ("Esc", "Cancel the tool, else back to the movie's numbers"), ("F1, ?", "Help"))
@@ -189,7 +189,7 @@ class ResultsFrame(wx.Frame):
     """One movie's numbers, germination curve, growth curves and per-grain table; Export writes them."""
 
     COLS = (("Grain", 60), ("State", 150), ("Onset", 80), ("Final", 80), ("Growth", 90), ("Confidence", 80),
-            ("Checked", 90), ("Counted", 70))
+            ("Checked", 90), ("Counted", 70), ("Tubes", 60))
 
     def __init__(self, parent, ctl):
         super().__init__(parent, title="Results", size=(1080, 820))
@@ -278,7 +278,8 @@ class ResultsFrame(wx.Frame):
             self.rows.append((g["id"], state, onset, u.length(g["final"]) if grown else None,
                               u.rate(g["rate"]) if grown and g["rate"] else None, g["conf"],
                               {"model": "", "partly checked": "partly", "checked": "yes", "corrected": "corrected",
-                               "excluded": "excluded"}[g["review"]["state"]], "yes" if in_curve else "no"))
+                               "excluded": "excluded"}[g["review"]["state"]], "yes" if in_curve else "no",
+                              "2" if grown and g.get("tubes") == 2 else "2?" if g.get("second_maybe") else ""))
         self.units = (tl, u.length_unit, u.rate_unit)
         self._fill()
         about = [sm.get("detail") or "", "Confidence: the model's, where it is least sure. Checked: what a person "
@@ -311,7 +312,7 @@ class ResultsFrame(wx.Frame):
         for i, r in enumerate(rows):
             self.table.InsertItem(i, r[0])
             vals = (r[1], fmt(r[2], 0), fmt(r[3], 1), "" if r[4] is None else f"{r[4]:.3g}",
-                    "" if r[5] is None else f"{100 * r[5]:.0f}%", r[6], r[7])
+                    "" if r[5] is None else f"{100 * r[5]:.0f}%", r[6], r[7], r[8])
             for c, v in enumerate(vals, start=1):
                 self.table.SetItem(i, c, v)
         fit_columns(self.table)
@@ -336,7 +337,7 @@ class CompareFrame(wx.Frame):
     """Several analysed movies side by side: germination curves, growth rates, their numbers; Export writes them."""
 
     COLS = (("Movie", 210), ("Genotype", 80), ("Rep.", 45), ("Grains", 55), ("Germinated", 80), ("T50", 110),
-            ("Growth", 150), ("Final length", 90), ("Lost", 45), ("Checked", 80))
+            ("Growth", 150), ("Final length", 90), ("Lost", 45), ("Checked", 80), ("Two tubes", 70))
 
     def __init__(self, parent, ctl, runs: list[dict]):
         super().__init__(parent, title="Compare Movies", size=(1180, 760))
@@ -413,7 +414,7 @@ class CompareFrame(wx.Frame):
                     "" if r["t50"] is None else f"{r['t50']:.0f} {r['time_unit']}",
                     "" if r["median_rate"] is None else f"{r['median_rate']:.3g} {r['rate_unit']}",
                     "" if r["median_final"] is None else f"{f(r['median_final'])} {r['length_unit']}",
-                    str(r["lost"]), f"{r['checked']} of {r['all']}")
+                    str(r["lost"]), f"{r['checked']} of {r['all']}", str(r.get("two_tubes") or ""))
             for c, v in enumerate(vals, start=1):
                 self.table.SetItem(i, c, v)
             self.table.SetItemTextColour(i, theme.colour(theme.readable(PALETTE[i % len(PALETTE)])))

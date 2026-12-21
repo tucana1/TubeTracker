@@ -15,7 +15,7 @@ import numpy as np
 import wx
 
 from . import theme
-from .overlay import needs_check, path_length, pos_at, route_at, shift, state_at, to_length, tube_at, drift_at
+from .overlay import needs_check, path_length, pos_at, route_at, second_at, shift, state_at, to_length, tube_at, drift_at
 
 
 def to_bitmap(img: np.ndarray) -> wx.Bitmap:
@@ -113,6 +113,13 @@ def draw_grains(gc, ctl, to_c, scale: float, w: float, h: float, zoomed: bool = 
                 stroke(gc, polyline(gc, pts), theme.TUBE + ((140,) if faded else ()), 3.0 if is_sel else 2.2)
                 disc(gc, pts[0][0], pts[0][1], 2.6 if is_sel else 2.0, theme.EXIT)
                 disc(gc, pts[-1][0], pts[-1][1], 4.2 if is_sel else 3.2, theme.TIP)
+            # a second tube: counted (both screens found it, or a person said so), else only on the selected grain, dashed
+            counted = g.get("tubes") == 2
+            other = second_at(g, b) if g.get("second") and (counted or (is_sel and g.get("second_maybe"))) else []
+            if len(other) > 1:
+                pts = [to_c(*p) for p in other]
+                stroke(gc, polyline(gc, pts), theme.TUBE2 + (() if counted else (170,)), 2.6 if is_sel else 2.0, dashed=not counted)
+                disc(gc, pts[-1][0], pts[-1][1], 3.6 if is_sel else 2.8, theme.TIP)
         if ov.get("grains", True) or is_sel:
             path = gc.CreatePath()
             path.AddCircle(cx, cy, rr)

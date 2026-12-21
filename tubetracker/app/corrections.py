@@ -150,7 +150,7 @@ class Reviewer:
         self.wait()
         handlers = {"confirm": self.confirm, "onset": self.onset, "no_onset": self.no_onset, "tip": self.tip,
                     "path": self.path, "no_tube": self.no_tube, "burst": self.burst, "exclude": self.exclude,
-                    "include": self.include, "revert": self.revert}
+                    "include": self.include, "revert": self.revert, "tubes": self.tubes}
         if action == "undo":
             return self.undo()
         if action not in handlers:
@@ -278,7 +278,11 @@ class Reviewer:
             else:
                 self._trace(gid, b, "no_tube", view="app-confirm")
             n += 1
-        return f"{gid}: onset and {n} length(s) confirmed"
+        two = ""
+        if shown.get("tubes") == 2 and shown.get("tubes_by") == "model":   # the second tube the analysis found: confirmed too
+            self.tubes(gid, 2)
+            two = ", two tubes"
+        return f"{gid}: onset and {n} length(s) confirmed{two}"
 
     def onset(self, gid: str, b: int) -> str:
         b = int(b)
@@ -341,6 +345,17 @@ class Reviewer:
     def burst(self, gid: str, b: int) -> str:
         self._trace(gid, int(b), "burst")
         return f"{gid}: burst or gone by {self.data.when(self.data.frame(int(b)))}"
+
+    def tubes(self, gid: str, n: int = 2) -> str:
+        """How many tubes leave this grain: 2, or 1 (the analysis flags a second one where both of its screens find
+        it; this is a person's answer either way)."""
+        if int(n) not in (1, 2):
+            raise ReviewError("A grain has one tube or two here.")
+        doc = self.bench.doc
+        with self.bench.lock:
+            doc["labels"].setdefault(gid, {})["tubes"] = {"n": int(n), "review_origin": "human", "annotator": self.annotator}
+            self.bench.save("tubes", {"grain": gid, "n": int(n), "by": self.annotator})
+        return f"{gid}: two tubes" if int(n) == 2 else f"{gid}: one tube"
 
     def exclude(self, gid: str, reason: str = "not_a_grain") -> str:
         if reason not in EXCLUDE_REASONS or reason == "not_sampled":

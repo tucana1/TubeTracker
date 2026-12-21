@@ -268,12 +268,15 @@ class Overview(wx.Panel):
     """The movie at a glance, shown while no grain is selected: its numbers, the checks left, what to do next."""
 
     ROWS = (("grains", "Grains"), ("germinated", "Germinated"), ("t50", "T50"), ("growth", "Growth"),
-            ("final", "Final length"), ("lost", "Lost partway"), ("checked", "Checked"))
+            ("final", "Final length"), ("two", "Two tubes"), ("lost", "Lost partway"), ("checked", "Checked"))
     TIPS = {"germinated": "Counted grains whose tube appeared, and their share",
             "t50": "The time by which half the counted grains had surely germinated",
             "growth": "The median over the tubes of the length each gained between reaching 10% and 90% of its final "
                       "length, over that time",
             "final": "The median tube length at the end (or when its grain was lost)",
+            "two": "Germinated grains with a second tube: where both of the analysis' screens found one, or you said so "
+                   "(2). To look at: grains where only one screen did - they are not counted; the Results table lists "
+                   "them (Tubes: 2?)",
             "lost": "Counted grains that burst, drifted out of view or were swept off partway",
             "checked": "Grains a person has checked or corrected"}
 
@@ -289,7 +292,7 @@ class Overview(wx.Panel):
         title.SetFont(theme.font(15, bold=True))
         s.Add(title, 0, wx.LEFT | wx.RIGHT | wx.TOP, 12)
         grid = wx.FlexGridSizer(cols=2, vgap=5, hgap=16)
-        self.vals = {}
+        self.vals, self.labs = {}, {}
         for key, name in self.ROWS:
             lab = wx.StaticText(self, label=name)
             lab.SetForegroundColour(theme.muted_fg())
@@ -300,7 +303,7 @@ class Overview(wx.Panel):
                 val.SetToolTip(tip)
             grid.Add(lab, 0)
             grid.Add(val, 0)
-            self.vals[key] = val
+            self.vals[key], self.labs[key] = val, lab
         s.Add(grid, 0, wx.ALL, 12)
         self.todo = wx.StaticText(self, label="")
         s.Add(self.todo, 0, wx.LEFT | wx.RIGHT | wx.TOP, 12)
@@ -330,7 +333,7 @@ class Overview(wx.Panel):
             return
         rng = d.range_words(sm)
         inside = lambda q: f"  ({rng[q]})" if q in rng else ""  # noqa: E731
-        key = (width, sm["line"], sm["reviewed"], tuple(rng.values()), d.units.rate_unit, tuple(c["done"] for c in ctl.checks))
+        key = (width, sm["line"], sm["reviewed"], sm.get("two_tubes"), sm.get("two_tubes_maybe"), tuple(rng.values()), d.units.rate_unit, tuple(c["done"] for c in ctl.checks))
         if key == getattr(self, "_shown", None):  # as the time moves, nothing here changes
             return
         self._shown = key
@@ -346,6 +349,10 @@ class Overview(wx.Panel):
         v["t50"].SetLabel(d.when(sm["t50_frame"]) + inside("t50") if sm["t50_frame"] is not None else "not reached")
         v["growth"].SetLabel(f"{u.rate(sm['median_rate']):.3g} {u.rate_unit}" + inside("rate") if sm["median_rate"] else "-")
         v["final"].SetLabel(d.length_words(sm["median_final"]) + inside("final") if sm["median_final"] else "-")
+        two, maybe = sm.get("two_tubes", 0), sm.get("two_tubes_maybe", 0)
+        v["two"].SetLabel(f"{two} of {sm['germinated']}" + (f"  ({maybe} more to look at)" if maybe else ""))
+        for w in (v["two"], self.labs["two"]):   # a row only for movies that have any
+            w.Show(bool(two or maybe))
         v["lost"].SetLabel(str(sm["lost"]))
         v["checked"].SetLabel(f"{sm['reviewed']} of {total}")
         left = sum(1 for c in ctl.checks if not c["done"])
@@ -661,7 +668,8 @@ class SidePanel(wx.Panel):
             if g["excluded"]:
                 words = [f"excluded ({g['excluded'].replace('_', ' ')})"]
             else:
-                words = [STATE_WORDS[st], *where, REVIEW_WORDS[g["review"]["state"]]]
+                words = [STATE_WORDS[st], *(["two tubes"] if g.get("tubes") == 2 else []), *where,
+                         REVIEW_WORDS[g["review"]["state"]]]
             self.gstate.SetLabel("  ·  ".join(words))
             self.gstate.SetToolTip("  ·  ".join(words) + ("\nGrains in a clump or at the edge of the field are left out "
                                                          "of the movie's numbers." if where else ""))

@@ -245,6 +245,7 @@ class MainFrame(wx.Frame):
         add(c, "tip", "Set Tip (T)", lambda: self.on_action("tip"))
         add(c, "path", "Draw Tube (D)", lambda: self.on_action("path"))
         add(c, "no_tube", "No Tube Here", lambda: self.on_action("no_tube"))
+        add(c, "two_tubes", "Two Tubes / One (2)", lambda: self.on_action("two_tubes"))
         add(c, "burst", "Burst or Gone Here (B)", lambda: self.on_action("burst"))
         c.AppendSeparator()
         add(c, "not_a_grain", "Not a Grain (X)", lambda: self.on_action("not_a_grain"))
@@ -342,7 +343,7 @@ class MainFrame(wx.Frame):
         on_movie = which is self.movie
         for key in ("close", "results", "export", "settings", "analyse", "cycle", "fit", "zoomgrain", "zin", "zout",
                     "play", "nextcheck", "prevcheck", "nextgrain", "prevgrain", "first", "last", "confirm", "onset",
-                    "no_onset", "tip", "path", "no_tube", "burst", "not_a_grain", "clump", "include", "undo", "revert",
+                    "no_onset", "tip", "path", "no_tube", "two_tubes", "burst", "not_a_grain", "clump", "include", "undo", "revert",
                     "mode_n", "mode_h", "mode_g", "ov_grains", "ov_tubes", "ov_names"):
             self._items[key].Enable(on_movie)
         self._items["close"].Enable(which is not self.start)
@@ -795,7 +796,8 @@ class MainFrame(wx.Frame):
 
     UNDO_WORDS = {"confirm": "the confirmation", "onset": "the onset", "no_onset": "never germinated",
                   "tip": "the tip", "path": "the drawn tube", "no_tube": "no tube", "burst": "the burst",
-                  "exclude": "the exclusion", "include": "including it", "revert": "going back to the model"}
+                  "exclude": "the exclusion", "include": "including it", "revert": "going back to the model",
+                  "tubes": "the number of tubes"}
 
     def undo_words(self) -> str:
         last = self.reviewer.last() if self.can_undo() else None
@@ -837,7 +839,7 @@ class MainFrame(wx.Frame):
             self.deselect()
 
     GRAIN_MENU = (("confirm", "Confirm"), None, ("onset", "Onset Here"), ("no_onset", "Never Germinated"), None,
-                  ("tip", "Set Tip"), ("path", "Draw Tube"), ("no_tube", "No Tube Here"), None,
+                  ("tip", "Set Tip"), ("path", "Draw Tube"), ("no_tube", "No Tube Here"), ("two_tubes", "Two Tubes / One"), None,
                   ("burst", "Burst or Gone Here"), ("not_a_grain", "Not a Grain"), ("clump", "Clump"), None,
                   ("revert", "Back to Model's Answer"))
 
@@ -876,6 +878,8 @@ class MainFrame(wx.Frame):
             key = "include"
         if key in ("not_a_grain", "clump"):
             return self.correct("exclude", reason=key)
+        if key == "two_tubes":
+            return self.correct("tubes", n=1 if self.selected().get("tubes") == 2 else 2)
         if key in ("onset", "no_tube", "burst"):
             return self.correct(key, b=self.b)
         if key == "revert":
@@ -1047,7 +1051,7 @@ class MainFrame(wx.Frame):
                 "O": lambda: self.on_action("no_onset" if shift else "onset"), "T": lambda: self.on_action("tip"),
                 "D": lambda: self.on_action("path"), "B": lambda: self.on_action("burst"),
                 "X": lambda: self.on_action("not_a_grain"), "K": lambda: self.on_action("clump"),
-                "U": lambda: self.on_action("revert")}
+                "U": lambda: self.on_action("revert"), "2": lambda: self.on_action("two_tubes")}
         if ch.upper() in keys and (not in_list or ch.upper() in "NP"):
             return keys[ch.upper()]()
         e.Skip()

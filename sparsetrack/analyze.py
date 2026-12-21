@@ -287,6 +287,9 @@ class Params:
     # (sparsetrack/crossing.py; held out 204 of 291 lengths against 198). "off": the follower's as it is (0.12.0);
     # "compare": as "settle", the lengths before it kept in each grain's "px_before_crossings"
     crossings: str = "settle"
+    # a second tube from the same grain looked for by two screens (sparsetrack/two_tubes.py): what both find on a grain
+    # on its own is flagged "second_tube:both"; "off": not looked for
+    two_tubes: str = "screen"
     # grains read at once in worker processes (each grain is read on its own: the same results); 0: up to 3 (half
     # the cores). Worker processes import the calling script: a module, or a script whose work is under
     # `if __name__ == "__main__"` (the app and `sparsetrack analyze` use 0)
@@ -1736,6 +1739,9 @@ class _GrainReader:
         if prob is not None:
             from . import learned
             learned.drawn_check(res, prob, meta, p)
+            if p.two_tubes == "screen":
+                from . import two_tubes
+                two_tubes.read(res, renderer, prob, meta, g, others, det, det_scale)
         (self.out_dir / "diagnostics" / f"{g['id']}.png").write_bytes(  # (imwrite fails on accented paths on Windows)
             cv2.imencode(".png", _diagnostic(res, meta["frames_per_bin"]))[1])
         res.pop("_diag", None)

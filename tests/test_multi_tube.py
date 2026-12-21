@@ -8,7 +8,7 @@ import math
 import numpy as np
 import pytest
 
-from prototypes.multi_tube.detect import Settings, branches, detect_grain, judge, multi_flood
+from sparsetrack.multi_tube import Settings, branches, detect_grain, judge, multi_flood
 from sparsetrack import stack
 from sparsetrack.grains import annotate_layout
 from sparsetrack.learned import P_SCALE, flood
