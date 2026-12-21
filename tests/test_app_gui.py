@@ -1,6 +1,7 @@
 """The window itself on a tiny synthetic analysis: open, look, check, correct, export (skipped without a display)."""
 
 import os
+from pathlib import Path
 import sys
 import time
 
@@ -213,6 +214,59 @@ def test_the_side_panel_shows_the_movie_until_a_grain_is_chosen_and_says_what_to
         assert lines[0].startswith("movie,sample_id") and lines[1].startswith("tiny,tiny")
         assert (tmp_path / "runs" / "summary" / "summary.png").stat().st_size > 1000
         cmp.Destroy()
+    finally:
+        frame.Destroy()
+        _yield()
+
+
+def test_several_movies_opened_at_once_are_asked_about_once_and_queued(app, tmp_path, monkeypatch):
+    """Three movies dropped together, one of them analysed before: one settings question for the other two, each
+    with its own sample ID from its name, both queued; the list of movies shows them."""
+    import json
+    import shutil
+    from tubetracker.app import dialogs, window
+    from tubetracker.app.runfolder import RunFolder, folder_for
+    from tubetracker.app.window import MainFrame
+
+    example = window.example_movie()
+    if example is None or not example.exists():
+        pytest.skip("no example movie")
+    movies = [tmp_path / "in" / f"{n}.mp4" for n in ("col0_rep1", "col0_rep2", "old")]
+    movies[0].parent.mkdir()
+    for m in movies:
+        shutil.copy(example, m)
+    runs = tmp_path / "runs"
+    done = make_run(runs / "old", {"duration_s": 24000.0})          # "old" has an analysis already
+    setup = json.loads((done / "setup.json").read_text())
+    (done / "setup.json").write_text(json.dumps({**setup, "movie": str(movies[2].resolve()),
+                                                 "movie_size": movies[2].stat().st_size}))
+    asked = []
+
+    def show(dlg):
+        asked.append(dlg)
+        dlg.hours.SetValue("4")
+        dlg.um.SetValue("0.5")
+        dlg.fields["genotype"].SetValue("Col-0")
+        return wx.ID_OK
+
+    monkeypatch.setattr(dialogs.SetupDialog, "ShowModal", show)
+    frame = MainFrame(runs)
+    try:
+        submitted = []
+        monkeypatch.setattr(frame.jobs, "submit", lambda folder, movie, name, flat=True: submitted.append((folder, movie)))
+        frame.open_paths([str(m) for m in movies])
+        _yield()
+        assert len(asked) == 1 and set(asked[0].fields) == {"genotype"}
+        assert [Path(f).name for f, _ in submitted] == ["col0_rep1", "col0_rep2"]
+        for m in movies[:2]:
+            s = folder_for(m, runs).load_setup()
+            assert s["setup_done"] and s["duration_s"] == 4 * 3600 and s["um_per_px"] == 0.5 and s["genotype"] == "Col-0"
+            assert s["sample_id"] == m.stem and s["n_frames"] > 0 and s["movie"] == str(m.resolve())
+        assert RunFolder(done).load_setup()["duration_s"] == 24000.0  # the one analysed before: as it was
+        assert frame.start.IsShown() and frame.folder is None and "2 movies queued" in frame.GetStatusBar().GetStatusText()
+        asked.clear()
+        frame.open_paths([str(movies[2]), str(tmp_path / "in")])     # one movie among them: opened as one is
+        assert not asked and frame.folder is not None and frame.folder.root == done
     finally:
         frame.Destroy()
         _yield()

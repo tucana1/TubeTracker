@@ -32,7 +32,7 @@ from .jobs import JobManager
 from .overlay import EMERGED, MIN_TUBE_PX, needs_check, pos_at, state_at, tube_at
 from .panels import AnalysisPanel, SidePanel, StartPanel, bg
 from .runfolder import DEFAULT_RUNS_ROOT, MOVIE_SUFFIXES, RunFolder, find_runs, folder_for, is_movie, \
-    load_prefs, looks_like_run, movie_frame_count, save_prefs
+    load_prefs, looks_like_run, movie_frame_count, sample_name, save_prefs
 from .system import FILE_MANAGER, FROZEN, MAC, REPO, keys, reveal, working_dir
 
 ICON = Path(__file__).with_name("icon.svg")
@@ -119,7 +119,7 @@ class Drop(wx.FileDropTarget):
 
     def OnDropFiles(self, x, y, names):
         if names:
-            wx.CallAfter(self.ctl.open_path, names[0])
+            wx.CallAfter(self.ctl.open_paths, list(names))
         return True
 
 
@@ -369,9 +369,10 @@ class MainFrame(wx.Frame):
     # ================================================================ opening
     def on_open_movie(self):
         wild = "Movies|" + ";".join(f"*{s}" for s in MOVIE_SUFFIXES) + "|All files|*"
-        with wx.FileDialog(self, "Open Movie", wildcard=wild, style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST) as dlg:
+        with wx.FileDialog(self, "Open Movie", wildcard=wild,
+                           style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST | wx.FD_MULTIPLE) as dlg:
             if dlg.ShowModal() == wx.ID_OK:
-                self.open_path(dlg.GetPath())
+                self.open_paths(dlg.GetPaths())
 
     def on_open_folder(self):
         with wx.DirDialog(self, "Open Analysis Folder", defaultPath=str(self.runs_root),
@@ -389,6 +390,53 @@ class MainFrame(wx.Frame):
         self.open_path(movie)
         if not folder.has_analysis() and not self._busy(folder):
             self.on_analyse()
+
+    def open_paths(self, paths):
+        """One movie or folder opens. Several movies at once (chosen together, or dropped together) are asked about
+        once and queued: those not analysed yet are analysed one after the other, and the list of movies shows how
+        far each is."""
+        paths = [Path(p).expanduser() for p in paths]
+        if len(paths) == 1:
+            return self.open_path(paths[0])
+        movies = [p for p in paths if p.is_file() and is_movie(p)]
+        if not movies:
+            return self.error("Several things were opened at once, and none of them is a movie.")
+        if len(movies) == 1:
+            return self.open_path(movies[0])
+        wx.BeginBusyCursor()
+        try:
+            folders = [(p, folder_for(p, self.runs_root)) for p in movies]
+            new = [(p, f) for p, f in folders if not f.has_analysis() and not self._busy(f)]
+            for p, f in new:
+                setup = f.load_setup()
+                if setup.get("movie") != str(p.resolve()) or not setup.get("n_frames"):
+                    f.save_setup({"movie": str(p.resolve()), "movie_name": p.name, "movie_size": p.stat().st_size,
+                                  "n_frames": f.n_frames() or setup.get("n_frames") or movie_frame_count(p)})
+        finally:
+            wx.EndBusyCursor()
+        if not new:
+            self.close_movie()
+            return self.status(f"All {len(movies)} movies are analysed already, or being analysed: they are in the list.")
+        dlg = SetupDialog(self, f"{len(new)} movies", None, {}, load_prefs(self.runs_root), prepared=False, analyse=True,
+                          batch=[p.name for p, _ in new])
+        try:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            values = dlg.values()
+            try:
+                for p, f in new:
+                    setup = f.apply_setup({**values, "sample_id": f.load_setup().get("sample_id") or sample_name(p.name)})
+            except ValueError as exc:
+                return self.error(str(exc))
+            save_prefs(self.runs_root, um_per_px=setup.get("um_per_px"))
+            for p, f in new:
+                self.jobs.submit(str(f.root), str(p), f.movie_name(), bool(setup.get("flatfield", True)))
+        finally:
+            dlg.Destroy()
+        self.close_movie()
+        skipped = len(movies) - len(new)
+        self.status(f"{len(new)} movies queued: analysed one after the other" +
+                    (f" ({skipped} analysed already)" if skipped else "") + ". Double-click one to see how far it is.")
 
     def open_path(self, path):
         p = Path(path).expanduser()

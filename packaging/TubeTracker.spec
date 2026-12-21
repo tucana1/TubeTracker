@@ -64,7 +64,9 @@ folder = COLLECT(program(window, "TubeTracker", False), program(worker, "tubetra
 if MAC:
     BUNDLE(folder, name="TubeTracker.app", icon=str(HERE / "icon.icns"), bundle_identifier="org.tubetracker.app",
            version=VERSION,
-           info_plist={"CFBundleName": "TubeTracker", "CFBundleDisplayName": "TubeTracker",
+           # LSBackgroundOnly: the bundle takes "console" from the last program collected (the worker), and PyInstaller
+           # then marks the whole app background-only: no Dock icon, no menu bar, no keyboard. It must say False.
+           info_plist={"LSBackgroundOnly": False, "CFBundleName": "TubeTracker", "CFBundleDisplayName": "TubeTracker",
                        "CFBundleShortVersionString": VERSION, "CFBundleVersion": VERSION,
                        "NSHighResolutionCapable": True, "LSMinimumSystemVersion": os.environ.get("MIN_MACOS", "14.0"),
                        "NSRequiresAquaSystemAppearance": False, "LSApplicationCategoryType": "public.app-category.education",

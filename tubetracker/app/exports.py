@@ -21,12 +21,14 @@ in its own units, with its sample metadata).
 from __future__ import annotations
 
 import csv
+import math
 from pathlib import Path
 
 import numpy as np
 
 from sparsetrack import report
 
+from . import genotypes
 from .model import EMERGED, RunData
 from .runfolder import RunFolder
 from .units import Units, format_duration
@@ -263,7 +265,13 @@ def compare_row(folder: RunFolder) -> dict:
     sm = d.summary(grains, pop)
     u, s = d.units, d.setup
     counted = [g for g in grains if g["isolated"] and not g["excluded"] and g["status"] != "unobservable"]
+    kept, iv, _ = d.onset_intervals(grains)   # per grain, in the movie's units: what genotypes.resampled draws from
+    up = [g["status"] in EMERGED for g in kept]
+    sample = {"iv": [(u.time(lo), u.time(hi)) for lo, hi in iv],
+              "rate": [u.rate(g["rate"]) if e and g["rate"] else math.nan for g, e in zip(kept, up)],
+              "final": [u.length(g["final"]) if e and g["final"] > 0 else math.nan for g, e in zip(kept, up)]}
     return {
+        "sample": sample,
         "folder": str(folder.root), "name": folder.name, "label": movie_label(folder),
         "sample_id": s.get("sample_id", ""), "genotype": s.get("genotype", ""), "replicate": s.get("replicate", ""),
         "timed": u.timed, "scaled": u.scaled, "time_unit": u.time_unit, "length_unit": u.length_unit,
@@ -300,7 +308,31 @@ def export_summary(folders: list[RunFolder], out: Path, rows: list[dict] | None 
          r.get("two_tubes", 0), r.get("two_tubes_maybe", 0)]
         for r in rows])
     comparison_figure(rows, out / "summary.png")
-    return {"folder": str(out), "files": [str(out / "summary.csv"), str(out / "summary.png")]}
+    files = [out / "summary.csv", out / "summary.png"]
+    table = genotypes.table(rows)
+    for name in ("genotypes.csv", "genotype_differences.csv"):   # of an earlier export with other movies ticked
+        (out / name).unlink(missing_ok=True)
+    if len(table) >= 2 or any(t["movies"] >= 2 for t in table):
+        cols = (("share", "germinated_share", 3), ("t50", "t50", 1), ("rate", "growth", 4), ("final", "final_length", 2))
+        write_csv(out / "genotypes.csv",
+                  ["genotype", "movies", "grains_counted",
+                   *(f"{name}{end}" for _, name, _ in cols for end in ("", "_least", "_most")),
+                   "time_unit", "growth_unit", "length_unit", "movie_names"],
+                  [[t["genotype"], t["movies"], t["grains"],
+                    *(_num(v, nd) for q, _, nd in cols for v in (t[q], *(t[q + "_range"] or (None, None)))),
+                    t["units"]["t50"], t["units"]["rate"], t["units"]["final"], "; ".join(t["names"])] for t in table])
+        files.append(out / "genotypes.csv")
+    diffs = genotypes.differences(rows, genotypes.cached_draws)
+    if diffs:
+        write_csv(out / "genotype_differences.csv",
+                  ["genotype", "against", "movies", "movies_against", "number", "kind", "difference", "low_95", "high_95",
+                   "unit", "interval_from"],
+                  [[d["genotype"], d["against"], *d["movies"], genotypes.WORDS[q], "ratio" if rec["ratio"] else "difference",
+                    *(_num(v, 4) for v in (rec["value"], rec["low"], rec["high"])),
+                    "" if rec["ratio"] else "share" if q == "share" else rec["unit"], rec["basis"]]
+                   for d in diffs for q, rec in d["numbers"].items()])
+        files.append(out / "genotype_differences.csv")
+    return {"folder": str(out), "files": [str(f) for f in files]}
 
 
 def comparison_figure(rows: list[dict], path: Path) -> None:

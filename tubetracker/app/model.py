@@ -27,6 +27,7 @@ from sparsetrack.review import (carried_segments, changed_trace, human_burst_bin
                                 trace_confidence)
 
 from . import overlay
+from .genotypes import curve_numbers
 from .overlay import EMERGED
 from .runfolder import RunFolder
 from .units import Units
@@ -367,7 +368,10 @@ class RunData:
         rec["second"] = second
         rec["second_maybe"] = bool(second) and not said and not both
         rec["check"] = self.reasons(rec, s)
-        rec["done"] = review["state"] != "model"
+        asked = any(r["code"] == "two_tubes" for r in rec["check"])
+        rec["done"] = review["state"] != "model" and not asked
+        if asked and review["state"] != "model":   # checked before a second tube was found: only that is left to answer
+            rec["check"] = [r for r in rec["check"] if r["code"] == "two_tubes"]
         return rec
 
     def reasons(self, rec: dict, s: dict) -> list[dict]:
@@ -467,16 +471,17 @@ class RunData:
     def grains(self) -> list[dict]:
         return [self.grain(gid) for gid in self.order]
 
-    def population(self, grains: list[dict]) -> dict:
-        """The germination curve of the isolated grains as shown (reviewed onsets where a person answered):
-        Turnbull's estimate for interval-censored onsets, by bin, with T50 (the time by which half had surely
-        germinated) and the share germinated by the end."""
-        nb, fpb = self.n_bins, self.fpb
-        first, end = self.frame(self.ref_start), self.frame(nb - 1)
-        iv, counts = [], {"germinated": 0, "not_germinated": 0, "lost_before": 0}
+    def onset_intervals(self, grains: list[dict]) -> tuple[list[dict], list[tuple[float, float]], dict]:
+        """The grains the germination curve is of (isolated, not excluded, readable), each one's onset as an interval
+        in frames (germinated between; before the start: from -inf; not germinated: from when it was last seen to
+        inf), and how many germinated, did not, or were lost before."""
+        fpb = self.fpb
+        first, end = self.frame(self.ref_start), self.frame(self.n_bins - 1)
+        kept, iv, counts = [], [], {"germinated": 0, "not_germinated": 0, "lost_before": 0}
         for g in grains:
             if not g["isolated"] or g["excluded"] or g["status"] not in (*EMERGED, "no_emergence_by_end"):
                 continue
+            kept.append(g)
             if g["status"] == "emerged_within" and g["onset_by"] is not None:
                 by = float(g["onset_by"])
                 iv.append((float(g["onset_after"]) if g["onset_after"] is not None else by - fpb, by))
@@ -488,6 +493,14 @@ class RunData:
                 until = self.frame(g["lost"] - 1) if g["lost"] is not None else end
                 iv.append((float(until), math.inf))
                 counts["lost_before" if g["lost"] is not None else "not_germinated"] += 1
+        return kept, iv, counts
+
+    def population(self, grains: list[dict]) -> dict:
+        """The germination curve of the isolated grains as shown (reviewed onsets where a person answered):
+        Turnbull's estimate for interval-censored onsets, by bin, with T50 (the time by which half had surely
+        germinated) and the share germinated by the end."""
+        nb, fpb = self.n_bins, self.fpb
+        _, iv, counts = self.onset_intervals(grains)
         masses = report.turnbull(iv) if iv else []
         frames = np.array([self.frame(b) for b in range(nb)], float)
         certain = np.zeros(nb)
@@ -495,13 +508,7 @@ class RunData:
         for q, p, m in masses:
             certain += m * (p <= frames)
             possible += m * (q < frames)
-        cum, t50 = 0.0, None
-        for q, p, m in masses:
-            cum += m
-            if cum >= 0.5 - 1e-9 and math.isfinite(p):
-                t50 = float(p)
-                break
-        share = float(sum(m for q, p, m in masses if math.isfinite(p))) if masses else None
+        t50, share = curve_numbers(masses)
         return {"n": len(iv), "counts": counts, "certain": certain.round(4).tolist(),
                 "possible": possible.round(4).tolist(), "t50_frame": t50,
                 "t50_bin": None if t50 is None else int(t50) // fpb, "germinated_share": share}

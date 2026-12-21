@@ -71,6 +71,15 @@ screens give are two-tube grains with hardly an exception, but only about half o
 most of the rest among tubes that pass by, and are to be looked at (19 of the 293 real grains). A mutant is told from
 the wild type by how many grains both give: in 293 grains of wild-type-like movies, one.
 
+**21 Dec: in the analysis and the app.** Both screens are in the package now (`sparsetrack/multi_tube.py`, the first;
+`sparsetrack/rim_tracks.py`, the second; `sparsetrack/two_tubes.py` runs both on every grain of an analysis, about 3 s a
+grain, from the grain's drift as the analysis has it - within 0.01 px of what the screens followed themselves for 62 of
+63 wild-type grains). A reading gets `second_tube` (found by "both", "arrival" or "rim"; the exit angle, the start, the
+length by time step, routes for drawing) and a flag. The app counts a grain as having two tubes where both found one and
+the grain touches no other, or where a person says so (key 2), draws the second tube, and lists what one screen alone
+found without counting it. On the wild type as the app analyses it the package gives the prototype's table: 11 grains
+by one screen, none by both. The prototype's scripts here still run (`detect.py` now only points to the package).
+
 ## What makes a tube the grain's own
 
 An own tube first appears at the grain's rim as a short stub and then elongates outward: along it, material arrives

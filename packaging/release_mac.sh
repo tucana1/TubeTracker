@@ -14,6 +14,17 @@ hdiutil attach -quiet -nobrowse -mountpoint check/mnt dist/TubeTracker-Mac.dmg
 ditto check/mnt/TubeTracker.app check/TubeTracker.app
 hdiutil detach -quiet check/mnt
 codesign --verify --deep --strict check/TubeTracker.app
+# an ordinary app, with a Dock icon, a menu bar and the keyboard: by its Info.plist, and as macOS sees it once started
+if [[ $(/usr/libexec/PlistBuddy -c "Print :LSBackgroundOnly" check/TubeTracker.app/Contents/Info.plist 2>/dev/null) == true ]]; then
+  echo "The app is marked background-only (LSBackgroundOnly)"; exit 1
+fi
+open -n -g check/TubeTracker.app --args --runs "$PWD/check/runs"
+pid=""; for i in {1..90}; do pid=$(pgrep -f "$PWD/check/TubeTracker.app/Contents/MacOS/TubeTracker" | head -1); [[ -n $pid ]] && break; sleep 1; done
+kind=""; for i in {1..90}; do kind=$(lsappinfo info -only ApplicationType -pid "$pid" 2>/dev/null || true); [[ $kind == *'="'* ]] && break; sleep 1; done
+kill "$pid" 2>/dev/null || true
+if [[ $kind != *Foreground* ]]; then
+  echo "The app does not start as an ordinary app (macOS says: $kind)"; exit 1
+fi
 env -i HOME="$PWD/check/home" PATH=/usr/bin:/bin TMPDIR="$TMPDIR" \
   check/TubeTracker.app/Contents/MacOS/TubeTracker --selftest "$PWD/check/report.json" "$PWD/check/runs" || true
 cat check/report.json
@@ -21,6 +32,9 @@ cat check/report.json
 rm -rf check/TubeTracker.app check/home
 echo "TubeTracker $version works: dist/TubeTracker-Mac.dmg"
 if [[ $1 == publish ]]; then
+  if [[ -n $(git status --porcelain --untracked-files=no) ]]; then   # the release is tagged at HEAD: it must be what was built
+    echo "Not published: there are uncommitted changes. Commit them and run this again."; exit 1
+  fi
   gh release create "app-$version" dist/TubeTracker-Mac.dmg -R tucana1/TubeTracker --target "$(git rev-parse HEAD)" \
     --title "TubeTracker $version" --notes-file packaging/RELEASE_NOTES.md --latest
 fi

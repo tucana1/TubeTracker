@@ -13,4 +13,4 @@ through the labelling tool's own store), ``imaging`` (frames and close-ups as 8-
 (``packaging/``) is this window with everything it needs inside; ``system`` holds what differs there.
 """
 
-VERSION = "1.4.1"  # the packaged app's
+VERSION = "1.5.0"  # the packaged app's

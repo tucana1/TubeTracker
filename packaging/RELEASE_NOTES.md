@@ -4,4 +4,4 @@ For Macs with Apple silicon (M1 or later), macOS 14 or later.
 2. Open TubeTracker. If your Mac blocks it: System Settings > Privacy & Security > Open Anyway.
 3. Press **Try the Example**, or **Open Movie**.
 
-New in 1.4: works with movies at other magnifications, and says when a movie is hard to read.
+New in 1.5: several movies opened together are queued, and grains with two tubes are found and counted.

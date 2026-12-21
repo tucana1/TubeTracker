@@ -37,7 +37,9 @@ def page_html(fg, bg, accent) -> str:
 <ol>
 <li><b>Open Movie</b> (Cmd-O), or drop a movie on the window. Give the real time the recording took (not how
 long the movie plays), and the pixel size if you know it (lengths are in pixels without it). Both can be changed
-later in <b>Settings</b> (Cmd-,).</li>
+later in <b>Settings</b> (Cmd-,). Several movies chosen or dropped together are asked about once (the same
+recording time and pixel size for each; each movie's sample ID is its file's name) and analysed one after the other;
+the list of movies shows how far each is.</li>
 <li>The analysis runs by itself; the window shows how far it is. It can take a while for a long movie, and other
 movies can be opened meanwhile.</li>
 <li>When it is done, the movie opens with every grain and tube drawn on it, and the side panel shows its numbers.</li>

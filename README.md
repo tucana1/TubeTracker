@@ -19,7 +19,7 @@ Analyses are kept in the `TubeTracker` folder in your home folder.
 ## Using it
 
 1. **Open** a movie (File > Open Movie, or drop it on the window; .mp4 or .avi), or one analysed before from the
-   start screen.
+   start screen. Several movies chosen or dropped together are asked about once and analysed one after the other.
 2. **Settings** (asked the first time, Movie > Settings later): how long the movie ran (the time per frame
    follows from its frame count), the pixel size in um (optional), sample ID, genotype, replicate. Times are then
    in minutes and lengths in um throughout.
@@ -36,7 +36,8 @@ Analyses are kept in the `TubeTracker` folder in your home folder.
    look at. The side panel says why (click a reason to go to its time). Enter confirms; then by what is wrong:
    Onset (O here, Shift-O never), Tube (T and a click set the tip, its length read along the tube; D draws it;
    after either, the tube is followed on from your correction by itself to the next time you answered or the
-   movie's end, and a message says when the later lengths have changed; None here) and Grain (B burst, X not a grain, K clump); right-click a grain for the same. Cmd-Z undoes, Esc
+   movie's end, and a message says when the later lengths have changed; None here), Grain (B burst, X not a
+   grain, K clump) and 2 (the grain has two tubes; again: one); right-click a grain for the same. Cmd-Z undoes, Esc
    goes back to the movie's numbers. Answers are saved at once. Help > TubeTracker Help (F1) explains everything
    on screen, the numbers and the files.
 6. **Export** (File > Export Results): `results/grains.csv` (per grain: onset, final length, growth rate, the
@@ -73,6 +74,13 @@ swing or turn on their own while their grain stays put are still read in a fixed
 when **the movie's focus changed** (movie 2 was out of focus from about bin 13 to bin 63): tubes that emerged
 meanwhile are seen only once it is sharp again, so onsets at that time mean "visible by" (flag
 `onset_at_focus_change`).
+
+**Two tubes from one grain** (SparseTrack 0.16.0, 21 Dec 2026). Every grain is also looked at by two screens for a
+second tube of its own (`sparsetrack/two_tubes.py`: when material arrives along each tube, and tubes traced afresh from
+the rim). Where both find one on a grain that touches no other, the app shows the grain with two tubes (the second in
+violet), counts it, and puts it among the checks; what only one screen finds is listed in Results (Tubes: 2?) and not
+counted. On 293 grains of four movies of one-tube pollen both agreed once; of 20 synthetic two-tube grains they agreed on
+11 and neither flagged any of 29 others. Not yet tried on a movie of pollen that really makes two tubes.
 
 **Other magnifications** (SparseTrack 0.15.0, 16 Dec 2026). The networks know grains of about 12.7 px radius. The grain
 size of a movie is measured first (`sparsetrack/grains.py:find_zoom`); where it is another, the frames are resized to

@@ -43,7 +43,8 @@ def fmt_secs(s: float) -> str:
 class StartPanel(wx.Panel):
     """No movie open: open one, or pick one analysed before."""
 
-    STEPS = (("Open a movie", "Press Open Movie, or drop the file on this window. Type how long the recording took."),
+    STEPS = (("Open a movie", "Press Open Movie, or drop the file on this window. Type how long the recording took.\n"
+                              "Several movies at once are asked about once and analysed one after the other."),
              ("Let it run", "Every grain is found and every tube followed, on this computer. A long movie takes a while;\n"
                             "the window shows how far it is, and you can use the computer meanwhile."),
              ("Check and export", "The app shows you the readings it is least sure of. Put right what is wrong, then\n"
@@ -142,7 +143,8 @@ class StartPanel(wx.Panel):
         shown = root.relative_to(REPO) if not FROZEN and REPO in root.parents else \
             f"~/{root.relative_to(Path.home())}" if Path.home() in root.parents else root
         self.where.SetLabel(f"{len(runs)} in {shown}")
-        self.hint.SetLabel("Open a movie to analyse it, or double-click one below to see its analysis." if runs else
+        self.hint.SetLabel("Open a movie to analyse it (several at once are queued), or double-click one below to see "
+                           "its analysis." if runs else
                            "Measures pollen germination and tube growth in time-lapse movies.")
         self.steps.Show(not runs)
         self.example.Show(len(runs) < 3 and self.ctl.has_example)
@@ -274,9 +276,9 @@ class Overview(wx.Panel):
             "growth": "The median over the tubes of the length each gained between reaching 10% and 90% of its final "
                       "length, over that time",
             "final": "The median tube length at the end (or when its grain was lost)",
-            "two": "Germinated grains with a second tube: where both of the analysis' screens found one, or you said so "
-                   "(2). To look at: grains where only one screen did - they are not counted; the Results table lists "
-                   "them (Tubes: 2?)",
+            "two": "Germinated grains with a second tube: where both of the analysis' two screens found one, or you said "
+                   "so (2). Uncertain: only one screen found one - not counted, and most are tubes of other grains "
+                   "passing by; the Results table lists them (Tubes: 2?)",
             "lost": "Counted grains that burst, drifted out of view or were swept off partway",
             "checked": "Grains a person has checked or corrected"}
 
@@ -350,7 +352,7 @@ class Overview(wx.Panel):
         v["growth"].SetLabel(f"{u.rate(sm['median_rate']):.3g} {u.rate_unit}" + inside("rate") if sm["median_rate"] else "-")
         v["final"].SetLabel(d.length_words(sm["median_final"]) + inside("final") if sm["median_final"] else "-")
         two, maybe = sm.get("two_tubes", 0), sm.get("two_tubes_maybe", 0)
-        v["two"].SetLabel(f"{two} of {sm['germinated']}" + (f"  ({maybe} more to look at)" if maybe else ""))
+        v["two"].SetLabel(f"{two} of {sm['germinated']}" + (f"  ({maybe} uncertain)" if maybe else ""))
         for w in (v["two"], self.labs["two"]):   # a row only for movies that have any
             w.Show(bool(two or maybe))
         v["lost"].SetLabel(str(sm["lost"]))
@@ -668,11 +670,13 @@ class SidePanel(wx.Panel):
             if g["excluded"]:
                 words = [f"excluded ({g['excluded'].replace('_', ' ')})"]
             else:
-                words = [STATE_WORDS[st], *(["two tubes"] if g.get("tubes") == 2 else []), *where,
-                         REVIEW_WORDS[g["review"]["state"]]]
+                second = ["two tubes"] if g.get("tubes") == 2 else ["a second tube? (2 if so)"] if g.get("second_maybe") else []
+                words = [STATE_WORDS[st], *second, *where, REVIEW_WORDS[g["review"]["state"]]]
             self.gstate.SetLabel("  ·  ".join(words))
             self.gstate.SetToolTip("  ·  ".join(words) + ("\nGrains in a clump or at the edge of the field are left out "
-                                                         "of the movie's numbers." if where else ""))
+                                                         "of the movie's numbers." if where else "") +
+                                   ("\nOne of the analysis' two screens found a second tube here (dashed violet). It is "
+                                    "not counted unless you press 2." if g.get("second_maybe") and not g["excluded"] else ""))
             self._show_reasons(g, data, b)
             L = g["L"][b]
             if st == "germinated":

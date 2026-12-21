@@ -136,3 +136,29 @@ def test_two_says_two_tubes_or_one_and_confirm_takes_the_models_word(tmp_path):
     assert "Two tubes from one grain: 1 of" in (d.folder.results / "summary.txt").read_text() and out["files"]
     rv.act("g001", "revert")
     assert d.grain("g001")["tubes_by"] == "model"
+
+
+def test_a_grain_checked_before_its_second_tube_was_found_is_asked_only_that(tmp_path):
+    from tubetracker.app.corrections import Reviewer
+    from tubetracker.app.model import RunData
+    from tubetracker.app.runfolder import RunFolder
+    run = make_run(tmp_path / "run", {"duration_s": FPB * N_BINS * 2.0})
+    d = RunData(RunFolder(run))
+    rv = Reviewer(d)
+    rv.start(background=False)
+    rv.act("g001", "confirm")
+    assert d.grain("g001")["done"] and d.grain("g001")["tubes"] == 1
+    pred = json.loads((run / "analysis" / "predictions.json").read_text())      # analysed again, by a later version
+    g = pred["grains"][0]
+    g["second_tube"] = {"by": "both", "exit_deg": 270.0, "from_frame": frame(20), "final_px": 30.0,
+                        "length": {"frames": g["length"]["frames"], "px": [0.0 if b < 20 else 1.5 * (b - 19) for b in range(REF_START, N_BINS)]},
+                        "routes": {"bins": [N_BINS - 1], "xy": [[[g["x"], g["y"] - 8.0 - k] for k in range(0, 40, 2)]]}}
+    (run / "analysis" / "predictions.json").write_text(json.dumps(pred))
+    d = RunData(RunFolder(run))
+    rv = Reviewer(d)
+    rv.start(background=False)                                                  # the person's checks, as kept
+    g = d.grain("g001")
+    assert g["review"]["state"] == "checked" and g["tubes"] == 2 and not g["done"]
+    assert [r["code"] for r in g["check"]] == ["two_tubes"]
+    rv.act("g001", "tubes", n=1)
+    assert d.grain("g001")["done"] and d.grain("g001")["tubes"] == 1

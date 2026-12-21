@@ -34,10 +34,11 @@ def _num(text: str) -> float | None:
 
 
 class SetupDialog(wx.Dialog):
-    """How long the movie ran, the pixel size, the sample."""
+    """How long the movie ran, the pixel size, the sample. With ``batch`` (the names of several movies opened at
+    once): the same for each of them, asked once; each gets its sample ID from its file's name."""
 
     def __init__(self, parent, name: str, n_frames: int | None, setup: dict, prefs: dict, prepared: bool,
-                 analyse: bool):
+                 analyse: bool, batch: list[str] | None = None):
         super().__init__(parent, title=f"Settings: {name}", style=wx.DEFAULT_DIALOG_STYLE)
         bg(self)
         self.n_frames = n_frames
@@ -45,7 +46,8 @@ class SetupDialog(wx.Dialog):
         head = wx.StaticText(self, label=name)
         head.SetFont(theme.font(14, bold=True))
         s.Add(head, 0, wx.LEFT | wx.RIGHT | wx.TOP, 16)
-        sub = wx.StaticText(self, label=f"{n_frames:,} frames" if n_frames else "")
+        listed = "\n".join(batch[:8] + ([f"and {len(batch) - 8} more"] if len(batch) > 8 else [])) if batch else ""
+        sub = wx.StaticText(self, label=listed or (f"{n_frames:,} frames" if n_frames else ""))
         sub.SetForegroundColour(theme.muted_fg())
         s.Add(sub, 0, wx.LEFT | wx.RIGHT, 16)
         grid = wx.FlexGridSizer(cols=2, vgap=8, hgap=10)
@@ -63,7 +65,7 @@ class SetupDialog(wx.Dialog):
         self.derived = wx.StaticText(self, label="")
         self.derived.SetForegroundColour(theme.muted_fg())
         row.Add(self.derived, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 14)
-        real = wx.StaticText(self, label="Recording took")
+        real = wx.StaticText(self, label="Each recording took" if batch else "Recording took")
         tip = ("How long the recording took in real time, from the first frame to the last (not how long the movie "
                "plays): the time between frames follows from it")
         for c in (real, self.hours, self.minutes):
@@ -81,9 +83,11 @@ class SetupDialog(wx.Dialog):
         default_id = sample_name(name)
         for key, lab, default in (("sample_id", "Sample ID", default_id), ("genotype", "Genotype", ""),
                                   ("replicate", "Replicate", ""), ("notes", "Notes", "")):
+            if batch and key != "genotype":   # each movie's own: its file's name to begin with, Settings later
+                continue
             ctrl = wx.TextCtrl(self, value=str(setup.get(key) if setup.get(key) is not None else default),
                                size=(320, -1))
-            grid.Add(wx.StaticText(self, label=lab), 0, wx.ALIGN_CENTER_VERTICAL)
+            grid.Add(wx.StaticText(self, label=lab + (" (if the same for all)" if batch else "")), 0, wx.ALIGN_CENTER_VERTICAL)
             grid.Add(ctrl, 1, wx.EXPAND)
             self.fields[key] = ctrl
         s.Add(grid, 0, wx.EXPAND | wx.ALL, 16)
@@ -109,7 +113,13 @@ class SetupDialog(wx.Dialog):
         self.error.SetForegroundColour(wx.Colour(200, 40, 40))
         s.Add(self.error, 0, wx.LEFT | wx.RIGHT | wx.TOP, 16)
         btns = wx.StdDialogButtonSizer()
-        ok = wx.Button(self, wx.ID_OK, "Save and Analyse" if analyse else "Save")
+        if batch:
+            note = wx.StaticText(self, label=keys("Each movie's sample ID is its file's name. Settings (Cmd-,) changes one "
+                                                  "movie's afterwards."))
+            note.SetForegroundColour(theme.muted_fg())
+            note.Wrap(430)
+            s.Add(note, 0, wx.LEFT | wx.RIGHT | wx.TOP, 16)
+        ok = wx.Button(self, wx.ID_OK, "Analyse All" if batch else "Save and Analyse" if analyse else "Save")
         ok.SetDefault()
         btns.AddButton(ok)
         btns.AddButton(wx.Button(self, wx.ID_CANCEL))
@@ -339,8 +349,11 @@ class CompareFrame(wx.Frame):
     COLS = (("Movie", 210), ("Genotype", 80), ("Rep.", 45), ("Grains", 55), ("Germinated", 80), ("T50", 110),
             ("Growth", 150), ("Final length", 90), ("Lost", 45), ("Checked", 80), ("Two tubes", 70))
 
+    GENO_COLS = (("Genotype", 210), ("Movies", 60), ("Grains", 60), ("Germinated", 130), ("T50", 170), ("Growth", 230),
+                 ("Final length", 170))
+
     def __init__(self, parent, ctl, runs: list[dict]):
-        super().__init__(parent, title="Compare Movies", size=(1180, 760))
+        super().__init__(parent, title="Compare Movies", size=(1180, 800))
         self.ctl = ctl
         self.SetIcons(ctl.icons())
         self.runs = [r for r in runs if r["analysed"]]
@@ -363,6 +376,14 @@ class CompareFrame(wx.Frame):
         for i, (name, width) in enumerate(self.COLS):
             self.table.InsertColumn(i, name, width=width)
         right.Add(self.table, 0, wx.EXPAND)
+        self.geno = wx.ListCtrl(p, style=wx.LC_REPORT | wx.LC_SINGLE_SEL, size=(-1, 92))   # shown when there is something to say
+        for i, (name, width) in enumerate(self.GENO_COLS):
+            self.geno.InsertColumn(i, name, width=width)
+        self.geno.SetToolTip("Each genotype's movies together: the mean of the movies' numbers, each movie counted once; "
+                             "in brackets the least and the most among them")
+        right.Add(self.geno, 0, wx.EXPAND | wx.TOP, 8)
+        self.diff = wx.StaticText(p, label="")
+        right.Add(self.diff, 0, wx.TOP, 6)
         plots = wx.BoxSizer(wx.HORIZONTAL)
         self.germ = Plot(p, size=(460, 300))
         self.rate = Plot(p, size=(360, 300))
@@ -386,6 +407,45 @@ class CompareFrame(wx.Frame):
 
     def chosen(self) -> list[str]:
         return [self.runs[i]["folder"] for i in self.pick.GetCheckedItems()]
+
+    def _genotypes(self, rows: list[dict]) -> None:
+        """The movies by genotype, and how the others differ from the wild type (or the first), where the movies
+        ticked are of two genotypes or more, or several of one."""
+        from . import genotypes
+        table = genotypes.table(rows)
+        shown = len(table) >= 2 or any(t["movies"] >= 2 for t in table)
+        self.geno.DeleteAllItems()
+        diffs = []
+        if shown:
+            def cell(t, q, fmt, unit=""):
+                if t[q] is None:
+                    return ""
+                text = fmt(t[q])
+                if t[q + "_range"]:
+                    lo, hi = (fmt(v) for v in t[q + "_range"])
+                    text += f" ({lo}-{hi})" if lo != hi else ""
+                return f"{text} {unit}".strip()
+            for i, t in enumerate(table):
+                self.geno.InsertItem(i, t["genotype"])
+                vals = (str(t["movies"]), str(t["grains"]), cell(t, "share", lambda v: f"{100 * v:.0f}%"),
+                        cell(t, "t50", lambda v: f"{v:.0f}", t["units"]["t50"]),
+                        cell(t, "rate", lambda v: f"{v:.3g}", t["units"]["rate"]),
+                        cell(t, "final", lambda v: f"{v:.1f}", t["units"]["final"]))
+                for c, v in enumerate(vals, start=1):
+                    self.geno.SetItem(i, c, v)
+            wx.BeginBusyCursor()
+            try:
+                diffs = genotypes.differences(rows, genotypes.cached_draws)
+            finally:
+                wx.EndBusyCursor()
+        lines = [genotypes.difference_words(d) for d in diffs]
+        if diffs:
+            lines.append(genotypes.basis_words(diffs))
+        self.diff.SetLabel("\n".join(lines))
+        self.diff.Wrap(max(self.GetClientSize()[0] - 300, 400))
+        self.geno.Show(shown)
+        self.diff.Show(bool(lines))
+        self.geno.GetParent().Layout()
 
     @staticmethod
     def _stamp(folder: str) -> tuple:
@@ -420,6 +480,7 @@ class CompareFrame(wx.Frame):
             self.table.SetItemTextColour(i, theme.colour(theme.readable(PALETTE[i % len(PALETTE)])))
         fit_columns(self.table)
         self.table.SetColumnWidth(0, min(self.table.GetColumnWidth(0), 220))
+        self._genotypes(rows)
         # one time axis and one rate axis: movies in other units (no duration or pixel size given) are left out
         timed = any(r["timed"] for r in rows)
         plotted = [i for i, r in enumerate(rows) if r["timed"] == timed]
